@@ -1,0 +1,68 @@
+package clever_ui
+
+// Pure unsigned auto-layout math suitable for machine-checked `proof by bv` laws.
+
+// Safe padded origin clamped so it never passes `x + span` or overflows U32.
+fun insetPos(x: U32, pad: U32, span: U32): U32 {
+  val step = minU32(pad, span >> 1u32)
+  satAddClamped(x, step, 0xFFFFFFFFu32)
+}
+
+// Overflow-safe padded span `satSub(span, 2 * pad)`.
+fun insetSpan(span: U32, pad: U32): U32 =
+  satSub(satSub(span, pad), pad)
+
+// Splits available width `satSub(total, gap)` by `clampU32(pct, 0, 100)` using U64 widening.
+fun splitFirst(total: U32, gap: U32, pct: U32): U32 {
+  val avail = satSub(total, gap)
+  val p = clampU32(pct, 0u32, 100u32)
+  val raw = ((avail.toU64() *% p.toU64()) / 100u64).truncU32()
+  minU32(raw, avail)
+}
+
+// Complementary second pane width: guaranteed `splitFirst + splitSecond == satSub(total, gap)`.
+fun splitSecond(total: U32, gap: U32, pct: U32): U32 {
+  val avail = satSub(total, gap)
+  satSub(avail, splitFirst(total, gap, pct))
+}
+
+// Bounded monotonic layout cursor advance: never exceeds `limit`, never wraps.
+fun layoutAdvance(cursor: U32, itemSize: U32, gap: U32, limit: U32): U32 {
+  val afterItem = satAddClamped(cursor, itemSize, limit)
+  satAddClamped(afterItem, gap, limit)
+}
+
+// Width of one cell in a uniform `cols`-column grid (safe when `cols == 0` or gaps overflow).
+fun gridCellSpan(total: U32, cols: U32, gap: U32): U32 {
+  if (cols == 0u32) {
+    0u32
+  } else if (cols == 1u32) {
+    total
+  } else {
+    val gapsU64 = (cols - 1u32).toU64() *% gap.toU64()
+    if (gapsU64 >= total.toU64()) {
+      0u32
+    } else {
+      val avail = total - gapsU64.truncU32()
+      minU32(avail / cols, avail)
+    }
+  }
+}
+
+// Clamped origin of cell `col` in a grid with cell width `cellW` and inter-cell `gap`.
+fun gridCellPos(origin: U32, col: U32, cellW: U32, gap: U32, limit: U32): U32 {
+  if (origin >= limit) {
+    limit
+  } else {
+    val rem = (limit - origin).toU64()
+    val pitch = cellW.toU64() +% gap.toU64()
+    if (col == 0u32 || pitch == 0u64) {
+      origin
+    } else if (pitch >= rem) {
+      limit
+    } else {
+      val off = col.toU64() *% pitch
+      if (off >= rem) { limit } else { origin +% off.truncU32() }
+    }
+  }
+}

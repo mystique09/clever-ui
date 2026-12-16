@@ -1,0 +1,153 @@
+package clever_ui
+
+// GPUI-inspired dark/light theme tokens and dynamic 5-accent palette system.
+
+const ACCENT_CYAN: U32 = 0u32
+const ACCENT_EMERALD: U32 = 1u32
+const ACCENT_VIOLET: U32 = 2u32
+const ACCENT_AMBER: U32 = 3u32
+const ACCENT_ROSE: U32 = 4u32
+const ACCENT_COUNT: U32 = 5u32
+
+data AccentPalette(
+  val top: U32,
+  val bot: U32,
+  val hover: U32,
+  val border: U32,
+  val softDark: U32,
+  val softLight: U32,
+  val onAccent: U32
+)
+
+fun accentPalette(idx: U32): AccentPalette {
+  val k = idx % ACCENT_COUNT
+  if (k == ACCENT_CYAN) {
+    // Cyber Cyan
+    AccentPalette(0x06B6D4FFu32, 0x0891B2FFu32, 0x22D3EEFFu32, 0x67E8F9FFu32, 0x0E2B38FFu32, 0xDCF6FCFFu32, 0x071318FFu32)
+  } else if (k == ACCENT_EMERALD) {
+    // Emerald
+    AccentPalette(0x10B981FFu32, 0x059669FFu32, 0x34D399FFu32, 0x6EE7B7FFu32, 0x0F2F25FFu32, 0xDCFCE7FFu32, 0x061911FFu32)
+  } else if (k == ACCENT_VIOLET) {
+    // Violet
+    AccentPalette(0x8B5CF6FFu32, 0x7C3AEDFFu32, 0xA78BFAFFu32, 0xC4B5FDFFu32, 0x241B3FFFu32, 0xEDE9FEFFu32, 0xFFFFFFFFu32)
+  } else if (k == ACCENT_AMBER) {
+    // Amber
+    AccentPalette(0xF59E0BFFu32, 0xD97706FFu32, 0xFBBF24FFu32, 0xFDE68AFFu32, 0x35250CFFu32, 0xFEF3C7FFu32, 0x1A1003FFu32)
+  } else {
+    // Rose
+    AccentPalette(0xF43F5EFFu32, 0xE11D48FFu32, 0xFB7185FFu32, 0xFDA4AFFFu32, 0x3A1522FFu32, 0xFFE4E6FFu32, 0xFFFFFFFFu32)
+  }
+}
+
+fun accentLabel(idx: U32): Bytes {
+  val k = idx % ACCENT_COUNT
+  if (k == ACCENT_CYAN) { b"Cyber Cyan" }
+  else if (k == ACCENT_EMERALD) { b"Emerald" }
+  else if (k == ACCENT_VIOLET) { b"Violet" }
+  else if (k == ACCENT_AMBER) { b"Amber" }
+  else { b"Rose" }
+}
+
+data Theme(
+  val dark: Bool,
+  val bgApp: U32,
+  val bgTopBar: U32,
+  val bgSidebar: U32,
+  val bgCardTop: U32,
+  val bgCardBot: U32,
+  val bgElevated: U32,
+  val bgElevatedHover: U32,
+  val bgInput: U32,
+  val borderSubtle: U32,
+  val borderStrong: U32,
+  val textPrimary: U32,
+  val textSecondary: U32,
+  val textMuted: U32,
+  val shadowSoft: U32,
+  val shadowModal: U32,
+  val backdrop: U32,
+  val successBg: U32,
+  val successBorder: U32,
+  val successText: U32,
+  val dangerTop: U32,
+  val dangerBot: U32,
+  val dangerHover: U32,
+  val dangerBorder: U32,
+  val accentTop: U32,
+  val accentBot: U32,
+  val accentHover: U32,
+  val accentBorder: U32,
+  val accentSoft: U32,
+  val textOnAccent: U32
+)
+
+fun makeTheme(dark: Bool, accentIdx: U32): Theme {
+  val ac = accentPalette(accentIdx)
+  if (dark) {
+    Theme(
+      true,
+      0x0F1117FFu32, // bgApp
+      0x141720FFu32, // bgTopBar
+      0x12151DFFu32, // bgSidebar
+      0x1B1F2BFFu32, // bgCardTop
+      0x161924FFu32, // bgCardBot
+      0x232838FFu32, // bgElevated
+      0x2D3448FFu32, // bgElevatedHover
+      0x0D1017FFu32, // bgInput
+      0x272D3FFFu32, // borderSubtle
+      0x3D4660FFu32, // borderStrong
+      0xEDF2F8FFu32, // textPrimary
+      0x9FA8BCFFu32, // textSecondary
+      0x6C768EFFu32, // textMuted
+      0x00000058u32, // shadowSoft
+      0x00000098u32, // shadowModal
+      0x06080DB4u32, // backdrop
+      0x113325FFu32, // successBg
+      0x1F6E4DFFu32, // successBorder
+      0x4ADE80FFu32, // successText
+      0xDC2626FFu32, // dangerTop
+      0xB91C1CFFu32, // dangerBot
+      0xEF4444FFu32, // dangerHover
+      0xF87171FFu32, // dangerBorder
+      ac.top,
+      ac.bot,
+      ac.hover,
+      ac.border,
+      ac.softDark,
+      ac.onAccent
+    )
+  } else {
+    Theme(
+      false,
+      0xF2F5FAFFu32, // bgApp
+      0xFFFFFFFFu32, // bgTopBar
+      0xF8FAFDFFu32, // bgSidebar
+      0xFFFFFFFFu32, // bgCardTop
+      0xFAFBFDFFu32, // bgCardBot
+      0xEBF0F7FFu32, // bgElevated
+      0xDCE4F0FFu32, // bgElevatedHover
+      0xFFFFFFFFu32, // bgInput
+      0xD8E0ECFFu32, // borderSubtle
+      0xB2C0D4FFu32, // borderStrong
+      0x0F172AFFu32, // textPrimary
+      0x475569FFu32, // textSecondary
+      0x64748BFFu32, // textMuted
+      0x0F172A18u32, // shadowSoft
+      0x0F172A44u32, // shadowModal
+      0x0F172A78u32, // backdrop
+      0xDCFCE7FFu32, // successBg
+      0x86EFACFFu32, // successBorder
+      0x15803DFFu32, // successText
+      0xEF4444FFu32, // dangerTop
+      0xDC2626FFu32, // dangerBot
+      0xF87171FFu32, // dangerHover
+      0xB91C1CFFu32, // dangerBorder
+      ac.top,
+      ac.bot,
+      ac.hover,
+      ac.border,
+      ac.softLight,
+      ac.onAccent
+    )
+  }
+}

@@ -1,0 +1,104 @@
+package clever_ui
+
+// Zero-allocation stack string formatting helpers into `&mut Slice<U8>` buffers.
+
+fun bufPutByte(buf: &mut Slice<U8>, pos: U32, ch: U8): U32 {
+  val idx = pos.toU64()
+  if (idx < buf.len) {
+    buf[idx] = ch
+    pos +% 1u32
+  } else {
+    pos
+  }
+}
+
+fun bufPutBytes(buf: &mut Slice<U8>, pos0: U32, src: &Bytes): U32 {
+  var pos = pos0
+  for (i in 0u64 until src.len) {
+    val idx = pos.toU64()
+    if (idx >= buf.len) { return pos }
+    buf[idx] = src[i]
+    pos = pos +% 1u32
+  }
+  pos
+}
+
+fun bufPutU32(buf: &mut Slice<U8>, pos0: U32, v0: U32): U32 {
+  if (v0 == 0u32) {
+    return bufPutByte(buf, pos0, 48u8)
+  }
+  var rev: Array<U8, 12> = [0u8; 12]
+  var n = 0u64
+  var x = v0
+  while (x > 0u32) decreases (x) {
+    if (n < 12u64) {
+      rev[n] = (48u32 + (x % 10u32)).truncU8()
+      n = n + 1u64
+    }
+    x = x / 10u32
+  }
+  var pos = pos0
+  var k = n
+  while (k > 0u64) decreases (k) {
+    k = k - 1u64
+    pos = bufPutByte(buf, pos, rev[k])
+  }
+  pos
+}
+
+fun bufPutU32Pad2(buf: &mut Slice<U8>, pos0: U32, v: U32): U32 {
+  var pos = pos0
+  if (v < 10u32) {
+    pos = bufPutByte(buf, pos, 48u8)
+  }
+  bufPutU32(buf, pos, v)
+}
+
+fun bufPutI32(buf: &mut Slice<U8>, pos0: U32, v: I32): U32 {
+  var pos = pos0
+  if (v < 0i32) {
+    pos = bufPutByte(buf, pos, 45u8) // '-'
+    val mag = (0i64 - v.toI64()).truncU32()
+    bufPutU32(buf, pos, mag)
+  } else {
+    bufPutU32(buf, pos, v.truncU32())
+  }
+}
+
+// High-level convenience formatters writing from offset 0 and returning byte length.
+
+fun fmtU32(buf: &mut Slice<U8>, v: U32): U32 = bufPutU32(buf, 0u32, v)
+
+fun fmtI32(buf: &mut Slice<U8>, v: I32): U32 = bufPutI32(buf, 0u32, v)
+
+fun fmtU32Suffix(buf: &mut Slice<U8>, v: U32, suffix: &Bytes): U32 {
+  val p = bufPutU32(buf, 0u32, v)
+  bufPutBytes(buf, p, suffix)
+}
+
+fun fmtPair(buf: &mut Slice<U8>, a: I32, b: I32): U32 {
+  var p = bufPutI32(buf, 0u32, a)
+  p = bufPutBytes(buf, p, b", ")
+  bufPutI32(buf, p, b)
+}
+
+fun fmtRatio(buf: &mut Slice<U8>, cur: U32, maxVal: U32): U32 {
+  var p = bufPutU32(buf, 0u32, cur)
+  p = bufPutBytes(buf, p, b" / ")
+  bufPutU32(buf, p, maxVal)
+}
+
+fun fmtLabelU32(buf: &mut Slice<U8>, prefix: &Bytes, v: U32): U32 {
+  val p = bufPutBytes(buf, 0u32, prefix)
+  bufPutU32(buf, p, v)
+}
+
+fun fmtLabelI32(buf: &mut Slice<U8>, prefix: &Bytes, v: I32): U32 {
+  val p = bufPutBytes(buf, 0u32, prefix)
+  bufPutI32(buf, p, v)
+}
+
+fun fmtLabelBytes(buf: &mut Slice<U8>, prefix: &Bytes, value: &Bytes): U32 {
+  val p = bufPutBytes(buf, 0u32, prefix)
+  bufPutBytes(buf, p, value)
+}

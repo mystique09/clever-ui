@@ -1,0 +1,122 @@
+package clever_ui
+
+// Hardware GPU capability (`cap class UiGpu models UiGpuModel`) and
+// formal render-pass protocol model for the wgpu-native v29 C11 host.
+
+const FONT_SANS: U32 = 0u32
+const FONT_MONO: U32 = 1u32
+
+// Pure protocol-transition model for `UiGpu` render passes.
+// op: 0 = beginFrame, 1 = setClip, 2 = drawQuad, 3 = drawText, 4 = endFrame.
+// Return encoding: bit 0 = frameOpen, bit 1 = protocolError.
+fun gpuProtocolStep(open: Bool, err: Bool, op: U32): U32 {
+  if (op == 0u32) {
+    val nextErr = err || open
+    1u32 | (if (nextErr) { 2u32 } else { 0u32 })
+  } else if (op == 1u32 || op == 2u32 || op == 3u32) {
+    val nextErr = err || !open
+    (if (open) { 1u32 } else { 0u32 }) | (if (nextErr) { 2u32 } else { 0u32 })
+  } else {
+    val nextErr = err || !open
+    if (nextErr) { 2u32 } else { 0u32 }
+  }
+}
+
+fun gpuRunBalanced(open: Bool, err: Bool): U32 {
+  val s1 = gpuProtocolStep(open, err, 0u32)
+  val s2 = gpuProtocolStep((s1 & 1u32) != 0u32, (s1 & 2u32) != 0u32, 2u32)
+  gpuProtocolStep((s2 & 1u32) != 0u32, (s2 & 2u32) != 0u32, 4u32)
+}
+
+data UiGpuModel(
+  val frameOpen: Bool,
+  val quads: U32,
+  val texts: U32,
+  val clipOk: Bool,
+  val err: Bool
+)
+
+fun UiGpuModel.beginFrame(&mut this, winW: U32, winH: U32, clearRgba: U32) {
+  val bad = this.err || this.frameOpen
+  this = UiGpuModel(true, 0u32, 0u32, true, bad)
+}
+
+fun UiGpuModel.setClip(&mut this, x: U32, y: U32, w: U32, h: U32) {
+  val bad = this.err || !this.frameOpen
+  this = UiGpuModel(this.frameOpen, this.quads, this.texts, this.clipOk, bad)
+}
+
+fun UiGpuModel.drawQuad(
+  &mut this,
+  x: I32, y: I32, w: U32, h: U32,
+  radius: U32, borderW: U32,
+  fillTopRgba: U32, fillBotRgba: U32, borderRgba: U32,
+  shadowBlur: U32, shadowRgba: U32
+) {
+  val bad = this.err || !this.frameOpen
+  this = UiGpuModel(this.frameOpen, this.quads +% 1u32, this.texts, this.clipOk, bad)
+}
+
+fun UiGpuModel.drawText(
+  &mut this,
+  x: I32, y: I32, fontSize: U32, fontKind: U32, rgba: U32, text: &Bytes
+) {
+  val bad = this.err || !this.frameOpen
+  this = UiGpuModel(this.frameOpen, this.quads, this.texts +% 1u32, this.clipOk, bad)
+}
+
+fun UiGpuModel.drawTextSlice(
+  &mut this,
+  x: I32, y: I32, fontSize: U32, fontKind: U32, rgba: U32, text: &Slice<U8>, count: U32
+) {
+  val bad = this.err || !this.frameOpen
+  this = UiGpuModel(this.frameOpen, this.quads, this.texts +% 1u32, this.clipOk, bad)
+}
+
+fun UiGpuModel.measureText(&this, fontSize: U32, fontKind: U32, text: &Bytes): U32 {
+  val charW = if (fontSize > 2u32) { fontSize >> 1u32 } else { 1u32 }
+  (text.len.truncU32()) *% charW
+}
+
+fun UiGpuModel.measureTextSlice(&this, fontSize: U32, fontKind: U32, text: &Slice<U8>, count: U32): U32 {
+  val charW = if (fontSize > 2u32) { fontSize >> 1u32 } else { 1u32 }
+  val n = if (count.toU64() > text.len) { text.len.truncU32() } else { count }
+  n *% charW
+}
+
+fun UiGpuModel.endFrame(&mut this) {
+  val bad = this.err || !this.frameOpen
+  this = UiGpuModel(false, this.quads, this.texts, this.clipOk, bad)
+}
+
+cap class UiGpu models UiGpuModel {
+  @symbol("cui_gpu_begin_frame")
+  extern fun beginFrame(&mut this, winW: U32, winH: U32, clearRgba: U32)
+
+  @symbol("cui_gpu_set_clip")
+  extern fun setClip(&mut this, x: U32, y: U32, w: U32, h: U32)
+
+  @symbol("cui_gpu_draw_quad")
+  extern fun drawQuad(
+    &mut this,
+    x: I32, y: I32, w: U32, h: U32,
+    radius: U32, borderW: U32,
+    fillTopRgba: U32, fillBotRgba: U32, borderRgba: U32,
+    shadowBlur: U32, shadowRgba: U32
+  )
+
+  @symbol("cui_gpu_draw_text")
+  extern fun drawText(&mut this, x: I32, y: I32, fontSize: U32, fontKind: U32, rgba: U32, text: &Bytes)
+
+  @symbol("cui_gpu_draw_text_slice")
+  extern fun drawTextSlice(&mut this, x: I32, y: I32, fontSize: U32, fontKind: U32, rgba: U32, text: &Slice<U8>, count: U32)
+
+  @symbol("cui_gpu_measure_text")
+  extern fun measureText(&this, fontSize: U32, fontKind: U32, text: &Bytes): U32
+
+  @symbol("cui_gpu_measure_text_slice")
+  extern fun measureTextSlice(&this, fontSize: U32, fontKind: U32, text: &Slice<U8>, count: U32): U32
+
+  @symbol("cui_gpu_end_frame")
+  extern fun endFrame(&mut this)
+}

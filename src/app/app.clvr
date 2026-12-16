@@ -1,0 +1,200 @@
+package clever_ui
+
+import self.math.*
+import self.gpu.*
+import self.theme.*
+import self.core.*
+
+// App-owned window & frame-loop capability (`cap class UiApp models UiAppModel`).
+// Lets CleverLang applications own `appMain(app: &mut UiApp, gpu: &mut UiGpu)`,
+// hold all app state in normal typed variables, and drive frames either with
+// `app.run(gpu, title, w, h) { a, g -> ... }` or an explicit `while (app.nextFrame())` loop.
+
+// Pure protocol-transition model for `UiApp` window lifecycles.
+// op: 0 = openWindow, 1 = nextFrame, 2 = close.
+// Return encoding: bit 0 = windowOpen, bit 1 = protocolError.
+fun appProtocolStep(open: Bool, err: Bool, op: U32): U32 {
+  if (op == 0u32) {
+    val nextErr = err || open
+    1u32 | (if (nextErr) { 2u32 } else { 0u32 })
+  } else if (op == 1u32) {
+    val nextErr = err || !open
+    (if (open) { 1u32 } else { 0u32 }) | (if (nextErr) { 2u32 } else { 0u32 })
+  } else {
+    val nextErr = err || !open
+    if (nextErr) { 2u32 } else { 0u32 }
+  }
+}
+
+fun appRunBalanced(open: Bool, err: Bool): U32 {
+  val s1 = appProtocolStep(open, err, 0u32)
+  val s2 = appProtocolStep((s1 & 1u32) != 0u32, (s1 & 2u32) != 0u32, 1u32)
+  appProtocolStep((s2 & 1u32) != 0u32, (s2 & 2u32) != 0u32, 2u32)
+}
+
+data UiAppModel(
+  val open: Bool,
+  val winW: U32,
+  val winH: U32,
+  val ticks: U32,
+  val hotId: U32,
+  val activeId: U32,
+  val focusedId: U32,
+  val err: Bool
+)
+
+fun UiAppModel.openWindow(&mut this, title: &Bytes, width: U32, height: U32) {
+  val bad = this.err || this.open
+  this = UiAppModel(true, width, height, 0u32, 0u32, 0u32, 0u32, bad)
+}
+
+fun UiAppModel.nextFrame(&mut this): Bool {
+  val bad = this.err || !this.open
+  this = UiAppModel(this.open, this.winW, this.winH, this.ticks +% 1u32, this.hotId, this.activeId, this.focusedId, bad)
+  this.open
+}
+
+fun UiAppModel.close(&mut this) {
+  val bad = this.err || !this.open
+  this = UiAppModel(false, this.winW, this.winH, this.ticks, this.hotId, this.activeId, this.focusedId, bad)
+}
+
+fun UiAppModel.winW(&this): U32 = this.winW
+fun UiAppModel.winH(&this): U32 = this.winH
+fun UiAppModel.mouseX(&this): I32 = 0i32
+fun UiAppModel.mouseY(&this): I32 = 0i32
+fun UiAppModel.mouseBtns(&this): U32 = 0u32
+fun UiAppModel.wheelDelta(&this): I32 = 0i32
+fun UiAppModel.keyCode(&this): U32 = 0u32
+fun UiAppModel.charCode(&this): U32 = 0u32
+fun UiAppModel.ticks(&this): U32 = this.ticks
+fun UiAppModel.activeId(&this): U32 = this.activeId
+fun UiAppModel.focusedId(&this): U32 = this.focusedId
+fun UiAppModel.hotId(&this): U32 = this.hotId
+
+fun UiAppModel.commitUi(&mut this, hotId: U32, activeId: U32, focusedId: U32, quads: U32, texts: U32) {
+  this = UiAppModel(this.open, this.winW, this.winH, this.ticks, hotId, activeId, focusedId, this.err)
+}
+
+fun UiAppModel.reportStat(&mut this, slot: U32, value: I32) {}
+fun UiAppModel.reportText(&mut this, buf: &Slice<U8>, count: U32) {}
+
+cap class UiApp models UiAppModel {
+  @symbol("cui_app_open_window")
+  extern fun openWindow(&mut this, title: &Bytes, width: U32, height: U32)
+
+  @symbol("cui_app_next_frame")
+  extern fun nextFrame(&mut this): Bool
+
+  @symbol("cui_app_close")
+  extern fun close(&mut this)
+
+  @symbol("cui_app_win_w")
+  extern fun winW(&this): U32
+
+  @symbol("cui_app_win_h")
+  extern fun winH(&this): U32
+
+  @symbol("cui_app_mouse_x")
+  extern fun mouseX(&this): I32
+
+  @symbol("cui_app_mouse_y")
+  extern fun mouseY(&this): I32
+
+  @symbol("cui_app_mouse_btns")
+  extern fun mouseBtns(&this): U32
+
+  @symbol("cui_app_wheel_delta")
+  extern fun wheelDelta(&this): I32
+
+  @symbol("cui_app_key_code")
+  extern fun keyCode(&this): U32
+
+  @symbol("cui_app_char_code")
+  extern fun charCode(&this): U32
+
+  @symbol("cui_app_ticks")
+  extern fun ticks(&this): U32
+
+  @symbol("cui_app_active_id")
+  extern fun activeId(&this): U32
+
+  @symbol("cui_app_focused_id")
+  extern fun focusedId(&this): U32
+
+  @symbol("cui_app_hot_id")
+  extern fun hotId(&this): U32
+
+  @symbol("cui_app_commit_ui")
+  extern fun commitUi(&mut this, hotId: U32, activeId: U32, focusedId: U32, quads: U32, texts: U32)
+
+  @symbol("cui_app_report_stat")
+  extern fun reportStat(&mut this, slot: U32, value: I32)
+
+  @symbol("cui_app_report_text")
+  extern fun reportText(&mut this, buf: &Slice<U8>, count: U32)
+}
+
+fun UiApp.input(&this): UiInput =
+  UiInput(
+    this.winW(),
+    this.winH(),
+    this.mouseX(),
+    this.mouseY(),
+    this.mouseBtns(),
+    this.wheelDelta(),
+    this.keyCode(),
+    this.charCode()
+  )
+
+fun UiApp.beginUi(
+  &mut this,
+  gpu: &mut UiGpu,
+  theme: Theme,
+  inputBlocked: Bool,
+  shadowsOn: Bool,
+  gradientsOn: Bool,
+  cardRadius: U32
+): Ui {
+  val persist = UiPersist(
+    this.activeId(),
+    this.focusedId(),
+    this.ticks(),
+    inputBlocked,
+    shadowsOn,
+    gradientsOn,
+    cardRadius
+  )
+  var ui = uiNew(this.input(), persist, theme)
+  ui.beginFrame(gpu)
+  ui
+}
+
+fun UiApp.endUi(&mut this, gpu: &mut UiGpu, ui: &mut Ui) {
+  ui.endFrame(gpu)
+  this.commitUi(ui.hotId, ui.activeId, ui.focusedId, ui.quads, ui.texts)
+}
+
+fun UiApp.frameStyled(
+  &mut this,
+  gpu: &mut UiGpu,
+  theme: Theme,
+  inputBlocked: Bool,
+  shadowsOn: Bool,
+  gradientsOn: Bool,
+  cardRadius: U32,
+  body: (&mut Ui, &mut UiGpu) -> Unit
+) {
+  var ui = this.beginUi(gpu, theme, inputBlocked, shadowsOn, gradientsOn, cardRadius)
+  body(ui, gpu)
+  this.endUi(gpu, ui)
+}
+
+fun UiApp.frame(
+  &mut this,
+  gpu: &mut UiGpu,
+  theme: Theme,
+  body: (&mut Ui, &mut UiGpu) -> Unit
+) {
+  this.frameStyled(gpu, theme, false, true, true, 12u32, body)
+}

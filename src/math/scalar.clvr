@@ -1,0 +1,31 @@
+package clever_ui
+
+// Verified scalar arithmetic helpers for unsigned UI coordinates and bounds.
+
+fun satSub(a: U32, b: U32): U32 = if (a > b) { a - b } else { 0u32 }
+
+fun satAddClamped(a: U32, b: U32, hi: U32): U32 {
+  if (a >= hi) { hi }
+  else if (b >= hi - a) { hi }
+  else { a + b }
+}
+
+fun clampU32(v: U32, lo: U32, hi: U32): U32 {
+  if (lo > hi) { lo }
+  else if (v < lo) { lo }
+  else if (v > hi) { hi }
+  else { v }
+}
+
+fun clampI32(v: I32, lo: I32, hi: I32): I32 {
+  if (lo > hi) { lo }
+  else if (v < lo) { lo }
+  else if (v > hi) { hi }
+  else { v }
+}
+
+fun maxU32(a: U32, b: U32): U32 = if (a > b) { a } else { b }
+
+fun minU32(a: U32, b: U32): U32 = if (a < b) { a } else { b }
+
+fun i32ToNonNegU32(v: I32): U32 = if (v <= 0i32) { 0u32 } else { v.truncU32() }

@@ -1,0 +1,250 @@
+package clever_ui
+
+import self.math.*
+import self.gpu.*
+import self.theme.*
+
+// Immediate-mode `Ui` context, input/persistence records, hit-testing, and verified emitters.
+
+const MOUSE_LMB_HELD: U32 = 1u32
+const MOUSE_LMB_PRESSED: U32 = 2u32
+const MOUSE_LMB_RELEASED: U32 = 4u32
+const MOUSE_RMB_HELD: U32 = 8u32
+
+const KEY_NONE: U32 = 0u32
+const KEY_BACKSPACE: U32 = 1u32
+const KEY_ENTER: U32 = 2u32
+const KEY_ESCAPE: U32 = 3u32
+const KEY_TAB: U32 = 4u32
+
+data UiInput(
+  val winW: U32,
+  val winH: U32,
+  val mouseX: I32,
+  val mouseY: I32,
+  val mouseBtns: U32,
+  val wheelDelta: I32,
+  val keyCode: U32,
+  val charCode: U32
+)
+
+data UiPersist(
+  val activeId: U32,
+  val focusedId: U32,
+  val ticks: U32,
+  val inputBlocked: Bool,
+  val shadowsOn: Bool,
+  val gradientsOn: Bool,
+  val cardRadius: U32
+)
+
+fun uiPersistDefault(activeId: U32, focusedId: U32, ticks: U32): UiPersist =
+  UiPersist(activeId, focusedId, ticks, false, true, true, 12u32)
+
+data Ui(
+  val winW: U32,
+  val winH: U32,
+  val mouseX: I32,
+  val mouseY: I32,
+  val lmbHeld: Bool,
+  val lmbPressed: Bool,
+  val lmbReleased: Bool,
+  val wheelDelta: I32,
+  val keyCode: U32,
+  val charCode: U32,
+  val hotId: U32,
+  val activeId: U32,
+  val focusedId: U32,
+  val inputBlocked: Bool,
+  val ticks: U32,
+  val quads: U32,
+  val texts: U32,
+  val curX: I32,
+  val curY: I32,
+  val curW: U32,
+  val clip: RectU,
+  val shadowsOn: Bool,
+  val gradientsOn: Bool,
+  val cardRadius: U32,
+  val theme: Theme
+)
+
+fun uiNew(input: UiInput, persist: UiPersist, theme: Theme): Ui {
+  val lmbHeld = (input.mouseBtns & MOUSE_LMB_HELD) != 0u32
+  val lmbPressed = (input.mouseBtns & MOUSE_LMB_PRESSED) != 0u32
+  val lmbReleased = (input.mouseBtns & MOUSE_LMB_RELEASED) != 0u32
+  val fullClip = RectU(0u32, 0u32, input.winW, input.winH)
+  Ui(
+    input.winW,
+    input.winH,
+    input.mouseX,
+    input.mouseY,
+    lmbHeld,
+    lmbPressed,
+    lmbReleased,
+    input.wheelDelta,
+    input.keyCode,
+    input.charCode,
+    0u32, // hotId recomputed fresh each frame
+    persist.activeId,
+    persist.focusedId,
+    persist.inputBlocked,
+    persist.ticks,
+    0u32,
+    0u32,
+    0i32,
+    0i32,
+    input.winW,
+    fullClip,
+    persist.shadowsOn,
+    persist.gradientsOn,
+    clampU32(persist.cardRadius, 0u32, 24u32),
+    theme
+  )
+}
+
+fun Ui.fullClip(&this): RectU = RectU(0u32, 0u32, this.winW, this.winH)
+
+fun Ui.setTheme(&mut this, theme: Theme) {
+  this = this.copy(theme = theme)
+}
+
+fun Ui.setInputBlocked(&mut this, blocked: Bool) {
+  this = this.copy(inputBlocked = blocked)
+}
+
+fun Ui.setVerifiedClip(&mut this, gpu: &mut UiGpu, r: RectU) {
+  val clamped = clampRectToWindow(r, this.winW, this.winH)
+  gpu.setClip(clamped.x, clamped.y, clamped.w, clamped.h)
+  this = this.copy(clip = clamped)
+}
+
+fun Ui.resetClip(&mut this, gpu: &mut UiGpu) {
+  this.setVerifiedClip(gpu, this.fullClip())
+}
+
+fun Ui.pushIntersectClip(&mut this, gpu: &mut UiGpu, r: RectU): RectU {
+  val prev = this.clip
+  val next = intersectRect(prev, r, this.winW, this.winH)
+  this.setVerifiedClip(gpu, next)
+  prev
+}
+
+fun Ui.beginFrame(&mut this, gpu: &mut UiGpu) {
+  gpu.beginFrame(this.winW, this.winH, this.theme.bgApp)
+  this.resetClip(gpu)
+}
+
+fun Ui.endFrame(&mut this, gpu: &mut UiGpu) {
+  // Never leave activeId stuck when LMB is not held
+  if (!this.lmbHeld && !this.lmbPressed) {
+    this = this.copy(activeId = 0u32)
+  }
+  gpu.endFrame()
+}
+
+fun Ui.hit(&this, x: I32, y: I32, w: U32, h: U32): Bool {
+  if (this.inputBlocked || w == 0u32 || h == 0u32) { return false }
+  val inTarget = pointInRect(this.mouseX, this.mouseY, x, y, w, h)
+  if (!inTarget) { return false }
+  val mx = this.mouseX.toI64()
+  val my = this.mouseY.toI64()
+  val cx0 = this.clip.x.toI64()
+  val cy0 = this.clip.y.toI64()
+  val cx1 = cx0 + this.clip.w.toI64()
+  val cy1 = cy0 + this.clip.h.toI64()
+  mx >= cx0 && mx < cx1 && my >= cy0 && my < cy1
+}
+
+fun Ui.hitRect(&this, r: RectI): Bool = this.hit(r.x, r.y, r.w, r.h)
+
+// Standard immediate-mode hover/press/release click state machine.
+// Returns `(hovered, isActive, clicked)`.
+fun Ui.clickInteract(&mut this, id: U32, x: I32, y: I32, w: U32, h: U32): (Bool, Bool, Bool) {
+  val hovered = this.hit(x, y, w, h)
+  if (hovered) {
+    this = this.copy(hotId = id)
+    if (this.lmbPressed && this.activeId == 0u32) {
+      this = this.copy(activeId = id)
+    }
+  }
+  val isActive = this.activeId == id
+  var clicked = false
+  if (isActive && this.lmbReleased) {
+    this = this.copy(activeId = 0u32)
+    if (hovered) {
+      clicked = true
+    }
+  }
+  (hovered, isActive, clicked)
+}
+
+// Low-level verified draw emitters.
+
+fun Ui.emitQuad(
+  &mut this,
+  gpu: &mut UiGpu,
+  x: I32, y: I32, w: U32, h: U32,
+  radius: U32, borderW: U32,
+  fillTop: U32, fillBot: U32, borderRgba: U32,
+  shadowBlur: U32, shadowRgba: U32
+) {
+  val bot = if (this.gradientsOn) { fillBot } else { fillTop }
+  val sBlur = if (this.shadowsOn) { shadowBlur } else { 0u32 }
+  val sCol = if (this.shadowsOn) { shadowRgba } else { 0u32 }
+  gpu.drawQuad(x, y, w, h, radius, borderW, fillTop, bot, borderRgba, sBlur, sCol)
+  this = this.copy(quads = this.quads +% 1u32)
+}
+
+fun Ui.emitFlatQuad(
+  &mut this,
+  gpu: &mut UiGpu,
+  x: I32, y: I32, w: U32, h: U32,
+  radius: U32, borderW: U32,
+  fill: U32, borderRgba: U32
+) {
+  gpu.drawQuad(x, y, w, h, radius, borderW, fill, fill, borderRgba, 0u32, 0u32)
+  this = this.copy(quads = this.quads +% 1u32)
+}
+
+fun Ui.emitText(
+  &mut this,
+  gpu: &mut UiGpu,
+  x: I32, y: I32, fontSize: U32, fontKind: U32, rgba: U32, text: &Bytes
+) {
+  gpu.drawText(x, y, fontSize, fontKind, rgba, text)
+  this = this.copy(texts = this.texts +% 1u32)
+}
+
+fun Ui.emitTextSlice(
+  &mut this,
+  gpu: &mut UiGpu,
+  x: I32, y: I32, fontSize: U32, fontKind: U32, rgba: U32, text: &Slice<U8>, count: U32
+) {
+  gpu.drawTextSlice(x, y, fontSize, fontKind, rgba, text, count)
+  this = this.copy(texts = this.texts +% 1u32)
+}
+
+fun Ui.emitCenteredText(
+  &mut this,
+  gpu: &mut UiGpu,
+  bx: I32, by: I32, bw: U32, bh: U32,
+  fontSize: U32, fontKind: U32, rgba: U32, text: &Bytes
+) {
+  val tw = gpu.measureText(fontSize, fontKind, text)
+  val dx = if (bw > tw) { ((bw - tw) >> 1u32).truncI32() } else { 4i32 }
+  val dy = if (bh > fontSize) { ((bh - fontSize) >> 1u32).truncI32() } else { 0i32 }
+  this.emitText(gpu, bx +% dx, by +% dy, fontSize, fontKind, rgba, text)
+}
+
+fun Ui.emitCenteredSlice(
+  &mut this,
+  gpu: &mut UiGpu,
+  bx: I32, by: I32, bw: U32, bh: U32,
+  fontSize: U32, fontKind: U32, rgba: U32, text: &Slice<U8>, count: U32
+) {
+  val tw = gpu.measureTextSlice(fontSize, fontKind, text, count)
+  val dx = if (bw > tw) { ((bw - tw) >> 1u32).truncI32() } else { 4i32 }
+  val dy = if (bh > fontSize) { ((bh - fontSize) >> 1u32).truncI32() } else { 0i32 }
+  this.emitTextSlice(gpu, bx +% dx, by +% dy, fontSize, fontKind, rgba, text, count)
+}

@@ -1,0 +1,122 @@
+package clever_ui
+
+// Verified rectangle, scissor clipping, scroll clamping, and slider mapping math.
+
+data RectU(val x: U32, val y: U32, val w: U32, val h: U32)
+
+data RectI(val x: I32, val y: I32, val w: U32, val h: U32)
+
+fun rectU(x: U32, y: U32, w: U32, h: U32): RectU = RectU(x, y, w, h)
+
+fun rectI(x: I32, y: I32, w: U32, h: U32): RectI = RectI(x, y, w, h)
+
+fun pointInRect(px: I32, py: I32, x: I32, y: I32, w: U32, h: U32): Bool {
+  if (w == 0u32 || h == 0u32) { return false }
+  val mx = px.toI64()
+  val my = py.toI64()
+  val x0 = x.toI64()
+  val y0 = y.toI64()
+  val x1 = x0 + w.toI64()
+  val y1 = y0 + h.toI64()
+  mx >= x0 && mx < x1 && my >= y0 && my < y1
+}
+
+fun RectI.contains(&this, px: I32, py: I32): Bool =
+  pointInRect(px, py, this.x, this.y, this.w, this.h)
+
+// Scissor-rect window clamping helpers: guarantee `clipX + clipW <= winW`
+// and `clipY + clipH <= winH` without U32 overflow so `wgpu` never panics.
+fun clipX(x: U32, winW: U32): U32 = if (x > winW) { winW } else { x }
+
+fun clipY(y: U32, winH: U32): U32 = if (y > winH) { winH } else { y }
+
+fun clipW(x: U32, w: U32, winW: U32): U32 {
+  val cx = clipX(x, winW)
+  val rem = winW - cx
+  if (w > rem) { rem } else { w }
+}
+
+fun clipH(y: U32, h: U32, winH: U32): U32 {
+  val cy = clipY(y, winH)
+  val rem = winH - cy
+  if (h > rem) { rem } else { h }
+}
+
+fun intersectX(ax: U32, bx: U32): U32 = maxU32(ax, bx)
+
+fun intersectY(ay: U32, by: U32): U32 = maxU32(ay, by)
+
+fun intersectW(ax: U32, aw: U32, bx: U32, bw: U32, winW: U32): U32 {
+  val ax0 = clipX(ax, winW)
+  val aw0 = clipW(ax, aw, winW)
+  val aEnd = ax0 + aw0
+  val bx0 = clipX(bx, winW)
+  val bw0 = clipW(bx, bw, winW)
+  val bEnd = bx0 + bw0
+  val lo = maxU32(ax0, bx0)
+  val hi = minU32(aEnd, bEnd)
+  satSub(hi, lo)
+}
+
+fun intersectH(ay: U32, ah: U32, by: U32, bh: U32, winH: U32): U32 {
+  val ay0 = clipY(ay, winH)
+  val ah0 = clipH(ay, ah, winH)
+  val aEnd = ay0 + ah0
+  val by0 = clipY(by, winH)
+  val bh0 = clipH(by, bh, winH)
+  val bEnd = by0 + bh0
+  val lo = maxU32(ay0, by0)
+  val hi = minU32(aEnd, bEnd)
+  satSub(hi, lo)
+}
+
+fun clampRectToWindow(r: RectU, winW: U32, winH: U32): RectU =
+  RectU(
+    clipX(r.x, winW),
+    clipY(r.y, winH),
+    clipW(r.x, r.w, winW),
+    clipH(r.y, r.h, winH)
+  )
+
+fun intersectRect(a: RectU, b: RectU, winW: U32, winH: U32): RectU =
+  RectU(
+    intersectX(clipX(a.x, winW), clipX(b.x, winW)),
+    intersectY(clipY(a.y, winH), clipY(b.y, winH)),
+    intersectW(a.x, a.w, b.x, b.w, winW),
+    intersectH(a.y, a.h, b.y, b.h, winH)
+  )
+
+// Scroll offset clamping: guarantees `offset <= satSub(contentH, viewH)`.
+fun clampScroll(offset: U32, contentH: U32, viewH: U32): U32 {
+  val maxScroll = satSub(contentH, viewH)
+  if (offset > maxScroll) { maxScroll } else { offset }
+}
+
+// Slider coordinate <-> value mappings (exact rounded U64 intermediate, never overflows).
+fun sliderPosToVal(relX: U32, trackW: U32, minV: U32, maxV: U32): U32 {
+  if (minV >= maxV || trackW == 0u32 || relX == 0u32) {
+    minV
+  } else if (relX >= trackW) {
+    maxV
+  } else {
+    val span = maxV - minV
+    val num = relX.toU64() *% span.toU64() +% (trackW.toU64() >> 1u64)
+    val raw = (num / trackW.toU64()).truncU32()
+    val delta = if (raw > span) { span } else { raw }
+    minV + delta
+  }
+}
+
+fun sliderValToPos(v: U32, minV: U32, maxV: U32, trackW: U32): U32 {
+  if (minV >= maxV || trackW == 0u32 || v <= minV) {
+    0u32
+  } else if (v >= maxV) {
+    trackW
+  } else {
+    val span = maxV - minV
+    val off = v - minV
+    val num = off.toU64() *% trackW.toU64() +% (span.toU64() >> 1u64)
+    val raw = (num / span.toU64()).truncU32()
+    if (raw > trackW) { trackW } else { raw }
+  }
+}

@@ -1,0 +1,22 @@
+package clever_ui
+
+// Packed 0xRRGGBBAA color helpers.
+
+fun packRgba(r: U32, g: U32, b: U32, a: U32): U32 {
+  val rc = clampU32(r, 0u32, 255u32)
+  val gc = clampU32(g, 0u32, 255u32)
+  val bc = clampU32(b, 0u32, 255u32)
+  val ac = clampU32(a, 0u32, 255u32)
+  (rc << 24u32) | (gc << 16u32) | (bc << 8u32) | ac
+}
+
+fun withAlpha(rgba: U32, a: U32): U32 =
+  (rgba & 0xFFFFFF00u32) | clampU32(a, 0u32, 255u32)
+
+fun rgbaR(rgba: U32): U32 = (rgba >> 24u32) & 0xFFu32
+
+fun rgbaG(rgba: U32): U32 = (rgba >> 16u32) & 0xFFu32
+
+fun rgbaB(rgba: U32): U32 = (rgba >> 8u32) & 0xFFu32
+
+fun rgbaA(rgba: U32): U32 = rgba & 0xFFu32

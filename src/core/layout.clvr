@@ -1,0 +1,178 @@
+package clever_ui
+
+import self.math.*
+import self.gpu.*
+
+// Ergonomic immediate-mode auto-layout primitives backed by proved unsigned layout math.
+
+data LayoutBox(
+  val x: I32,
+  val y: I32,
+  val w: U32,
+  val h: U32,
+  val curX: I32,
+  val curY: I32,
+  val gap: U32
+)
+
+fun layoutBox(x: I32, y: I32, w: U32, h: U32, gap: U32): LayoutBox =
+  LayoutBox(x, y, w, h, x, y, gap)
+
+fun layoutBoxFromRect(r: RectI, gap: U32): LayoutBox =
+  LayoutBox(r.x, r.y, r.w, r.h, r.x, r.y, gap)
+
+fun Ui.viewportBox(&this, gap: U32): LayoutBox =
+  layoutBox(0i32, 0i32, this.winW, this.winH, gap)
+
+fun Ui.cursorBox(&this, h: U32, gap: U32): LayoutBox =
+  layoutBox(this.curX, this.curY, this.curW, h, gap)
+
+fun LayoutBox.rect(&this): RectI = RectI(this.x, this.y, this.w, this.h)
+
+fun LayoutBox.remainingW(&this): U32 {
+  val used = i32ToNonNegU32(this.curX -% this.x)
+  satSub(this.w, used)
+}
+
+fun LayoutBox.remainingH(&this): U32 {
+  val used = i32ToNonNegU32(this.curY -% this.y)
+  satSub(this.h, used)
+}
+
+// Remaining vertical region below `curY` as a fresh LayoutBox.
+fun LayoutBox.rest(&this): LayoutBox {
+  val rh = this.remainingH()
+  LayoutBox(this.x, this.curY, this.w, rh, this.x, this.curY, this.gap)
+}
+
+// Remaining horizontal region to the right of `curX` as a fresh LayoutBox.
+fun LayoutBox.restH(&this): LayoutBox {
+  val rw = this.remainingW()
+  LayoutBox(this.curX, this.curY, rw, this.remainingH(), this.curX, this.curY, this.gap)
+}
+
+// Uniformly inset this box by `pad` pixels on all four sides (verified overflow-safe).
+fun LayoutBox.inset(&this, pad: U32): LayoutBox {
+  val px = minU32(pad, this.w >> 1u32).truncI32()
+  val py = minU32(pad, this.h >> 1u32).truncI32()
+  val nx = this.x +% px
+  val ny = this.y +% py
+  val nw = insetSpan(this.w, pad)
+  val nh = insetSpan(this.h, pad)
+  LayoutBox(nx, ny, nw, nh, nx, ny, this.gap)
+}
+
+// Take a full-width row at `curY` and advance `curY` by `itemH + gap`.
+fun LayoutBox.takeTop(&mut this, itemH: U32): RectI {
+  val h = minU32(itemH, this.remainingH())
+  val r = RectI(this.x, this.curY, this.w, h)
+  val used = i32ToNonNegU32(this.curY -% this.y)
+  val nextOff = layoutAdvance(used, itemH, this.gap, this.h)
+  this = this.copy(curY = this.y +% nextOff.truncI32())
+  r
+}
+
+// Take a horizontal slot at `(curX, curY)` and advance `curX` by `itemW + gap`.
+fun LayoutBox.takeLeft(&mut this, itemW: U32, itemH: U32): RectI {
+  val w = minU32(itemW, this.remainingW())
+  val h = minU32(itemH, this.remainingH())
+  val r = RectI(this.curX, this.curY, w, h)
+  val used = i32ToNonNegU32(this.curX -% this.x)
+  val nextOff = layoutAdvance(used, itemW, this.gap, this.w)
+  this = this.copy(curX = this.x +% nextOff.truncI32())
+  r
+}
+
+// Advance vertical cursor by `px` pixels without emitting a rect.
+fun LayoutBox.space(&mut this, px: U32) {
+  val used = i32ToNonNegU32(this.curY -% this.y)
+  val nextOff = layoutAdvance(used, px, 0u32, this.h)
+  this = this.copy(curY = this.y +% nextOff.truncI32())
+}
+
+// Advance horizontal cursor by `px` pixels without emitting a rect.
+fun LayoutBox.spaceX(&mut this, px: U32) {
+  val used = i32ToNonNegU32(this.curX -% this.x)
+  val nextOff = layoutAdvance(used, px, 0u32, this.w)
+  this = this.copy(curX = this.x +% nextOff.truncI32())
+}
+
+// Split horizontally by percentage `pct` (0..100) using proved `splitFirst`/`splitSecond`.
+fun LayoutBox.splitH(&this, pct: U32, gap: U32): (LayoutBox, LayoutBox) {
+  val g = minU32(gap, this.w)
+  val leftW = splitFirst(this.w, g, pct)
+  val rightW = splitSecond(this.w, g, pct)
+  val left = layoutBox(this.x, this.y, leftW, this.h, this.gap)
+  val rightX = this.x +% (leftW +% g).truncI32()
+  val right = layoutBox(rightX, this.y, rightW, this.h, this.gap)
+  (left, right)
+}
+
+// Split vertically into a top box of height `topH` and a bottom remainder box.
+fun LayoutBox.splitV(&this, topH: U32, gap: U32): (LayoutBox, LayoutBox) {
+  val th = minU32(topH, this.h)
+  val rem = satSub(this.h, th)
+  val g = minU32(gap, rem)
+  val bh = satSub(rem, g)
+  val top = layoutBox(this.x, this.y, this.w, th, this.gap)
+  val botY = this.y +% (th +% g).truncI32()
+  val bot = layoutBox(this.x, botY, this.w, bh, this.gap)
+  (top, bot)
+}
+
+// Compute the `col`-th cell rect in a uniform `cols`-column row at `curY`.
+fun LayoutBox.gridCell(&this, col: U32, cols: U32, gap: U32, rowH: U32): RectI {
+  val cw = gridCellSpan(this.w, cols, gap)
+  val off = gridCellPos(0u32, col, cw, gap, this.w)
+  val w = minU32(cw, satSub(this.w, off))
+  val h = minU32(rowH, this.remainingH())
+  RectI(this.x +% off.truncI32(), this.curY, w, h)
+}
+
+// Receiver-lambda layout scopes on `Ui`.
+
+fun Ui.padded(
+  &mut this,
+  gpu: &mut UiGpu,
+  box: LayoutBox,
+  pad: U32,
+  body: (&mut Ui).(&mut UiGpu, LayoutBox) -> Unit
+) {
+  val inner = box.inset(pad)
+  val savedX = this.curX
+  val savedY = this.curY
+  val savedW = this.curW
+  this = this.copy(curX = inner.x, curY = inner.y, curW = inner.w)
+  body(this, gpu, inner)
+  this = this.copy(curX = savedX, curY = savedY, curW = savedW)
+}
+
+fun Ui.column(
+  &mut this,
+  gpu: &mut UiGpu,
+  box: LayoutBox,
+  body: (&mut Ui).(&mut UiGpu, &mut LayoutBox) -> Unit
+) {
+  var col = box
+  val savedX = this.curX
+  val savedY = this.curY
+  val savedW = this.curW
+  this = this.copy(curX = col.x, curY = col.y, curW = col.w)
+  body(this, gpu, col)
+  this = this.copy(curX = savedX, curY = savedY, curW = savedW)
+}
+
+fun Ui.row(
+  &mut this,
+  gpu: &mut UiGpu,
+  box: LayoutBox,
+  body: (&mut Ui).(&mut UiGpu, &mut LayoutBox) -> Unit
+) {
+  var r = box
+  val savedX = this.curX
+  val savedY = this.curY
+  val savedW = this.curW
+  this = this.copy(curX = r.x, curY = r.y, curW = r.w)
+  body(this, gpu, r)
+  this = this.copy(curX = savedX, curY = savedY, curW = savedW)
+}
