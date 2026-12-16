@@ -1,0 +1,152 @@
+package clever_ui
+
+import self.math.*
+import self.gpu.*
+import self.app.*
+
+// ============================================================================
+// CleverUI — 26 Machine-Checked Bit-Vector Formal Safety Laws (`proof by bv`)
+// ============================================================================
+// Proves every arithmetic, scissor-clipping, scroll, slider, color, GPU frame
+// protocol, auto-layout, and window-lifecycle invariant via CleverLang's SAT/LRAT kernel.
+// ============================================================================
+
+// ---- 1. Saturated & Clamped Scalar Arithmetic (5 laws) ----
+
+law satSub_bounded(a: U32, b: U32):
+  satSub(a, b) <= a
+  proof by bv
+
+law satSub_add_recover(a: U32, b: U32):
+  a < b || satSub(a, b) + b == a
+  proof by bv
+
+law satAddClamped_le_hi(a: U32, b: U32, hi: U32):
+  satAddClamped(a, b, hi) <= hi
+  proof by bv
+
+law clampU32_in_bounds(v: U32, lo: U32, hi: U32):
+  lo > hi || (clampU32(v, lo, hi) >= lo && clampU32(v, lo, hi) <= hi)
+  proof by bv
+
+law clampU32_idempotent(v: U32, lo: U32, hi: U32):
+  lo > hi || clampU32(clampU32(v, lo, hi), lo, hi) == clampU32(v, lo, hi)
+  proof by bv
+
+// ---- 2. Hardware Scissor Clipping & Nesting (4 laws) ----
+
+law clip_x_within_window(x: U32, w: U32, winW: U32):
+  clipX(x, winW) + clipW(x, w, winW) <= winW
+  proof by bv
+
+law clip_y_within_window(y: U32, h: U32, winH: U32):
+  clipY(y, winH) + clipH(y, h, winH) <= winH
+  proof by bv
+
+law intersect_contained_in_parent(ax: U32, aw: U32, bx: U32, bw: U32, winW: U32):
+  intersectW(ax, aw, bx, bw, winW) <= clipW(ax, aw, winW) &&
+  intersectW(ax, aw, bx, bw, winW) <= clipW(bx, bw, winW)
+  proof by bv
+
+law intersect_within_window(ax: U32, aw: U32, bx: U32, bw: U32, winW: U32):
+  intersectX(clipX(ax, winW), clipX(bx, winW)) + intersectW(ax, aw, bx, bw, winW) <= winW
+  proof by bv
+
+// ---- 3. Scroll Clamping (2 laws) ----
+
+law clampScroll_bounded(offset: U32, contentH: U32, viewH: U32):
+  clampScroll(offset, contentH, viewH) <= satSub(contentH, viewH)
+  proof by bv
+
+law clampScroll_fits_zero(offset: U32, contentH: U32, viewH: U32):
+  contentH > viewH || clampScroll(offset, contentH, viewH) == 0u32
+  proof by bv
+
+// ---- 4. Slider Domain & Track Mapping (3 laws) ----
+
+law sliderPosToVal_in_range(relX: U32, trackW: U32, minV: U32, maxV: U32):
+  minV > maxV ||
+  (sliderPosToVal(relX, trackW, minV, maxV) >= minV &&
+   sliderPosToVal(relX, trackW, minV, maxV) <= maxV)
+  proof by bv
+
+law sliderPosToVal_endpoints(trackW: U32, minV: U32, maxV: U32):
+  minV > maxV || trackW == 0u32 ||
+  (sliderPosToVal(0u32, trackW, minV, maxV) == minV &&
+   sliderPosToVal(trackW, trackW, minV, maxV) == maxV)
+  proof by bv
+
+law sliderValToPos_in_track(v: U32, minV: U32, maxV: U32, trackW: U32):
+  sliderValToPos(v, minV, maxV, trackW) <= trackW
+  proof by bv
+
+// ---- 5. Packed RGBA Color Encoding (2 laws) ----
+
+law packRgba_roundtrip(r: U32, g: U32, b: U32, a: U32):
+  r > 255u32 || g > 255u32 || b > 255u32 || a > 255u32 ||
+  (rgbaR(packRgba(r, g, b, a)) == r &&
+   rgbaG(packRgba(r, g, b, a)) == g &&
+   rgbaB(packRgba(r, g, b, a)) == b &&
+   rgbaA(packRgba(r, g, b, a)) == a)
+  proof by bv
+
+law withAlpha_preserves_rgb(rgba: U32, a: U32):
+  (withAlpha(rgba, a) & 0xFFFFFF00u32) == (rgba & 0xFFFFFF00u32)
+  proof by bv
+
+// ---- 6. GPU Render-Pass Frame Protocol (2 laws) ----
+
+law gpu_balanced_frame_ok():
+  gpuRunBalanced(false, false) == 0u32
+  proof by bv
+
+law gpu_draw_outside_frame_errors(op: U32):
+  (op != 1u32 && op != 2u32 && op != 3u32) ||
+  ((gpuProtocolStep(false, false, op) & 2u32) != 0u32)
+  proof by bv
+
+// ---- 7. Auto-Layout Geometry Invariants (6 laws) ----
+
+law inset_contained_in_outer(x: U32, pad: U32, span: U32):
+  span > 0xFFFFFFFFu32 - x ||
+  (insetPos(x, pad, span) >= x &&
+   insetSpan(span, pad) <= span &&
+   insetPos(x, pad, span) + insetSpan(span, pad) <= x + span)
+  proof by bv
+
+law splitTwo_sums_to_avail(total: U32, gap: U32, pct: U32):
+  splitFirst(total, gap, pct) + splitSecond(total, gap, pct) == satSub(total, gap)
+  proof by bv
+
+law splitFirst_endpoints(total: U32, gap: U32):
+  splitFirst(total, gap, 0u32) == 0u32 &&
+  splitFirst(total, gap, 100u32) == satSub(total, gap)
+  proof by bv
+
+law layoutAdvance_bounded(cursor: U32, itemSize: U32, gap: U32, limit: U32):
+  layoutAdvance(cursor, itemSize, gap, limit) <= limit &&
+  (cursor > limit || layoutAdvance(cursor, itemSize, gap, limit) >= cursor)
+  proof by bv
+
+law gridCellSpan_bounded(total: U32, cols: U32, gap: U32):
+  gridCellSpan(total, cols, gap) <= total &&
+  (cols != 0u32 || gridCellSpan(total, cols, gap) == 0u32) &&
+  (cols != 1u32 || gridCellSpan(total, cols, gap) == total) &&
+  (cols < 2u32 || gridCellSpan(total, cols, gap) <= satSub(total, gap))
+  proof by bv
+
+law gridCellPos_bounded(origin: U32, col: U32, cellW: U32, gap: U32, limit: U32):
+  gridCellPos(origin, col, cellW, gap, limit) <= limit &&
+  (origin > limit || gridCellPos(origin, col, cellW, gap, limit) >= origin)
+  proof by bv
+
+// ---- 8. App Window Lifecycle Protocol (2 laws) ----
+
+law app_balanced_lifecycle_ok():
+  appRunBalanced(false, false) == 0u32
+  proof by bv
+
+law app_frame_outside_window_errors(op: U32):
+  (op != 1u32 && op != 2u32) ||
+  ((appProtocolStep(false, false, op) & 2u32) != 0u32)
+  proof by bv
