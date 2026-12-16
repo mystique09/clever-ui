@@ -1,0 +1,179 @@
+package hello_counter
+
+import clever_ui.*
+
+// Hello CleverUI — Minimal App-Owned Starter Example (`appMain` + `LayoutBox`)
+// Demonstrates idiomatic CleverUI: your app owns `appMain`, opens the window,
+// keeps all state in normal typed CleverLang variables (zero raw `mem[]` buffers),
+// and drives `while (app.nextFrame())` directly.
+
+const TEXT_MAX: U32 = 48u32
+
+fun statusText(code: I32): Bytes {
+  if (code == 1i32) { b"Incremented counter (+1)" }
+  else if (code == 2i32) { b"Stepped counter (+5)" }
+  else if (code == 3i32) { b"Counter reset to 0" }
+  else if (code == 4i32) { b"Updated accent palette" }
+  else if (code == 5i32) { b"Greeting submitted!" }
+  else { b"Ready - LayoutBox auto-layout active" }
+}
+
+export partial fun appMain(app: &mut UiApp, gpu: &mut UiGpu): U32 {
+  app.openWindow(b"Hello CleverUI", 960u32, 600u32)
+
+  // Normal typed CleverLang application state
+  var counter: I32 = 0i32
+  var dark: Bool = true
+  var accent: U32 = ACCENT_CYAN
+  var intensity: U32 = 65u32
+  var shadows: Bool = true
+  var gradients: Bool = true
+  var status: I32 = 0i32
+  var greeting: Array<U8, 64> = [0u8; 64]
+  var greetingLen: U32 = 0u32
+
+  while (app.nextFrame()) {
+    val ticks = app.ticks()
+    app.frameStyled(gpu, makeTheme(dark, accent), false, shadows, gradients, 12u32) { ui, g ->
+      // Top Bar (`viewportBox` + `takeTop` + `inset` + `takeLeft` + `restH`)
+      var root = ui.viewportBox(0u32)
+      val topR = root.takeTop(56u32)
+      ui.emitFlatQuad(g, topR.x, topR.y, topR.w, topR.h, 0u32, 0u32, ui.theme.bgTopBar, 0u32)
+      ui.divider(g, topR.x, topR.y +% satSub(topR.h, 1u32).truncI32(), topR.w)
+
+      var topRow = layoutBoxFromRect(topR, 12u32).inset(12u32)
+      val logoR = topRow.takeLeft(32u32, 32u32)
+      ui.emitQuad(g, logoR.x, logoR.y, logoR.w, logoR.h, 8u32, 1u32, ui.theme.accentTop, ui.theme.accentBot, ui.theme.accentBorder, 6u32, withAlpha(ui.theme.accentTop, 0x60u32))
+      ui.emitCenteredText(g, logoR.x, logoR.y, logoR.w, logoR.h, 18u32, FONT_MONO, ui.theme.textOnAccent, b"C")
+
+      val titleR = topRow.takeLeft(144u32, 32u32)
+      ui.heading(g, titleR.x, titleR.y +% 6i32, b"Hello CleverUI")
+
+      val pillR = topRow.takeLeft(152u32, 28u32)
+      ui.pillBadge(g, pillR.x, pillR.y +% 2i32, pillR.w, pillR.h, ui.theme.successBg, ui.theme.successBorder, ui.theme.successText, FONT_MONO, b"26 LAWS PROVED")
+
+      val rightSlot = topRow.restH()
+      val themeX = rightSlot.x +% satSub(rightSlot.w, 124u32).truncI32()
+      val themeLbl = if (dark) { b"Light Theme" } else { b"Dark Theme" }
+      if (ui.smallButton(g, 100u32, themeX, rightSlot.y, 124u32, 32u32, true, themeLbl)) {
+        dark = !dark
+        ui.setTheme(makeTheme(dark, accent))
+      }
+
+      // Two equal columns via `splitH(50, 18)`
+      val (leftCol, rightCol) = root.rest().inset(22u32).splitH(50u32, 18u32)
+
+      ui.cardBox(g, leftCol.rect(), 14u32, b"Interactive Counter") { g2, col ->
+        val t = this.theme
+        val subR = col.takeTop(18u32)
+        this.mutedLabel(g2, subR.x, subR.y, b"Pure LayoutBox geometry - zero magic coordinates")
+
+        val dispR = col.takeTop(116u32)
+        this.emitQuad(g2, dispR.x, dispR.y, dispR.w, dispR.h, 12u32, 1u32, t.accentSoft, t.bgInput, t.accentTop, 10u32, t.shadowSoft)
+        this.emitCenteredText(g2, dispR.x, dispR.y +% 16i32, dispR.w, 18u32, 13u32, FONT_MONO, t.textMuted, b"CURRENT COUNTER")
+        var cBuf: Array<U8, 16> = [0u8; 16]
+        val cLen = fmtI32(cBuf, counter)
+        this.emitCenteredSlice(g2, dispR.x, dispR.y +% 44i32, dispR.w, 54u32, 24u32, FONT_MONO, t.textPrimary, cBuf, cLen)
+
+        val b0 = col.gridCell(0u32, 3u32, 10u32, 42u32)
+        val b1 = col.gridCell(1u32, 3u32, 10u32, 42u32)
+        val b2 = col.gridCell(2u32, 3u32, 10u32, 42u32)
+        col.space(56u32)
+        if (this.button(g2, 200u32, b0.x, b0.y, b0.w, b0.h, BTN_PRIMARY, b"+1")) { counter = counter +% 1i32; status = 1i32 }
+        if (this.button(g2, 201u32, b1.x, b1.y, b1.w, b1.h, BTN_SECONDARY, b"+5")) { counter = counter +% 5i32; status = 2i32 }
+        if (this.button(g2, 202u32, b2.x, b2.y, b2.w, b2.h, BTN_DANGER, b"Reset")) { counter = 0i32; status = 3i32 }
+
+        val stR = col.takeTop(36u32)
+        this.pillBadge(g2, stR.x, stR.y, stR.w, stR.h, t.bgInput, t.borderSubtle, t.textSecondary, FONT_MONO, statusText(status))
+        val divR = col.takeTop(1u32)
+        this.divider(g2, divR.x, divR.y, divR.w)
+        val swLblR = col.takeTop(18u32)
+        this.monoLabel(g2, swLblR.x, swLblR.y, t.textMuted, b"ACCENT PALETTE")
+
+        var swRow = layoutBox(col.x, col.curY, col.w, 38u32, 12u32)
+        for (i in 0u32 until ACCENT_COUNT) {
+          val sr = swRow.takeLeft(38u32, 38u32)
+          if (this.colorSwatch(g2, 210u32 +% i, sr.x, sr.y, sr.w, i, accent == i)) {
+            accent = i
+            status = 4i32
+            this.setTheme(makeTheme(dark, i))
+          }
+        }
+        val acSlot = swRow.restH()
+        this.pillBadge(g2, acSlot.x, acSlot.y +% 5i32, acSlot.w, 28u32, this.theme.accentSoft, this.theme.accentTop, this.theme.textPrimary, FONT_MONO, accentLabel(accent))
+        col.space(52u32)
+        val footR = col.takeTop(34u32)
+        this.emitFlatQuad(g2, footR.x, footR.y, footR.w, footR.h, 8u32, 1u32, this.theme.bgInput, this.theme.borderSubtle)
+        this.emitText(g2, footR.x +% 12i32, footR.y +% 10i32, 13u32, FONT_MONO, this.theme.textMuted, b"Package: hello_counter -> clever_ui")
+      }
+
+      ui.cardBox(g, rightCol.rect(), 10u32, b"Auto-Layout Controls") { g2, col ->
+        val t = this.theme
+        val subR = col.takeTop(18u32)
+        this.mutedLabel(g2, subR.x, subR.y, b"Sliders, progress, toggles, and TrueType input")
+        col.space(8u32)
+
+        val iLblR = col.takeTop(16u32)
+        val sliR = col.takeTop(24u32)
+        intensity = this.slider(g2, 300u32, sliR.x, sliR.y, sliR.w, sliR.h, 0u32, 100u32, intensity)
+        this.emitText(g2, iLblR.x, iLblR.y, 13u32, FONT_SANS, t.textSecondary, b"Intensity")
+        var pctBuf: Array<U8, 12> = [0u8; 12]
+        val pctLen = fmtU32Suffix(pctBuf, intensity, b"%")
+        val pctW = g2.measureTextSlice(13u32, FONT_MONO, pctBuf, pctLen)
+        this.emitTextSlice(g2, iLblR.x +% satSub(iLblR.w, pctW).truncI32(), iLblR.y, 13u32, FONT_MONO, t.accentTop, pctBuf, pctLen)
+
+        col.space(6u32)
+        val pLblR = col.takeTop(16u32)
+        this.emitText(g2, pLblR.x, pLblR.y, 13u32, FONT_SANS, t.textSecondary, b"Synced Progress")
+        this.emitTextSlice(g2, pLblR.x +% satSub(pLblR.w, pctW).truncI32(), pLblR.y, 13u32, FONT_MONO, t.textMuted, pctBuf, pctLen)
+        val progR = col.takeTop(14u32)
+        this.progressBar(g2, progR.x, progR.y, progR.w, progR.h, intensity)
+
+        col.space(10u32)
+        val divR = col.takeTop(1u32)
+        this.divider(g2, divR.x, divR.y, divR.w)
+        col.space(8u32)
+
+        val togR = col.takeTop(28u32)
+        shadows = this.toggle(g2, 301u32, togR.x, togR.y, shadows, b"Drop Shadows")
+        val chkR = col.takeTop(28u32)
+        gradients = this.checkbox(g2, 302u32, chkR.x, chkR.y, gradients, b"Card Gradients")
+
+        col.space(10u32)
+        val div2R = col.takeTop(1u32)
+        this.divider(g2, div2R.x, div2R.y, div2R.w)
+        col.space(13u32)
+
+        val txtLblR = col.takeTop(16u32)
+        val txtR = col.takeTop(40u32)
+        val (newLen, submitted) = this.textInput(g2, 303u32, txtR.x, txtR.y, txtR.w, txtR.h, greeting, greetingLen, TEXT_MAX, b"Type a greeting...")
+        greetingLen = newLen
+        if (submitted) { status = 5i32 }
+
+        this.emitText(g2, txtLblR.x, txtLblR.y, 13u32, FONT_SANS, t.textSecondary, b"Greeting Input")
+        var lenBuf: Array<U8, 16> = [0u8; 16]
+        val lenN = fmtRatio(lenBuf, newLen, TEXT_MAX)
+        val lenW = g2.measureTextSlice(13u32, FONT_MONO, lenBuf, lenN)
+        this.emitTextSlice(g2, txtLblR.x +% satSub(txtLblR.w, lenW).truncI32(), txtLblR.y, 13u32, FONT_MONO, t.textMuted, lenBuf, lenN)
+
+        val hintR = col.takeTop(34u32)
+        this.emitFlatQuad(g2, hintR.x, hintR.y, hintR.w, hintR.h, 8u32, 1u32, t.bgInput, t.borderSubtle)
+        val pxW = if (newLen > 0u32) { g2.measureTextSlice(15u32, FONT_MONO, greeting, newLen) } else { 0u32 }
+        var hBuf: Array<U8, 48> = [0u8; 48]
+        var hp = bufPutBytes(hBuf, 0u32, b"Measured: ")
+        hp = bufPutU32(hBuf, hp, pxW)
+        hp = bufPutBytes(hBuf, hp, b" px   |   Frame #")
+        hp = bufPutU32(hBuf, hp, ticks)
+        this.emitTextSlice(g2, hintR.x +% 12i32, hintR.y +% 10i32, 13u32, FONT_MONO, t.textSecondary, hBuf, hp)
+      }
+    }
+
+    // Optional telemetry snapshot for automated `--capture` JSON QA
+    app.reportStat(2u32, if (dark) { 1i32 } else { 0i32 })
+    app.reportStat(9u32, counter)
+    app.reportText(greeting, greetingLen)
+  }
+
+  app.close()
+  0u32
+}

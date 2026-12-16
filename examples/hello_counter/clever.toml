@@ -1,0 +1,5 @@
+[package]
+name = "hello_counter"
+
+[deps]
+clever_ui = { path = "../.." }
