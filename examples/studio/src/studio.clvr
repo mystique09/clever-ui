@@ -1,0 +1,215 @@
+package clever_ui_studio
+
+import clever_ui.*
+
+// ============================================================================
+// CleverUI Studio — Main Entrypoint (`appMain`), Top Bar & Sidebar
+// ============================================================================
+
+fun renderTopBar(ui: &mut Ui, gpu: &mut UiGpu, mem: &mut Slice<I32>) {
+  val t = ui.theme
+  val w = ui.winW
+  // Top bar background + bottom 1px hairline
+  ui.emitFlatQuad(gpu, 0i32, 0i32, w, 52u32, 0u32, 0u32, t.bgTopBar, 0u32)
+  ui.divider(gpu, 0i32, 51i32, w)
+
+  // Brand emblem + Title
+  ui.emitQuad(gpu, 16i32, 12i32, 28u32, 28u32, 8u32, 1u32, t.accentTop, t.accentBot, t.accentBorder, 6u32, withAlpha(t.accentTop, 0x60u32))
+  ui.emitCenteredText(gpu, 16i32, 12i32, 28u32, 28u32, 18u32, FONT_MONO, t.textOnAccent, b"C")
+  ui.heading(gpu, 54i32, 16i32, b"CleverUI Studio")
+
+  // Verified badge pill
+  ui.pillBadge(gpu, 204i32, 13i32, 152u32, 26u32, t.successBg, t.successBorder, t.successText, FONT_MONO, b"26 LAWS PROVED")
+
+  // 4-tab pill switcher (IDs 100..103, proved uniform gridCell layout)
+  val curTab = memU32(mem, M_TAB, 3u32)
+  val nextTab = ui.tabBar(
+    gpu, 100u32, 416i32, 9i32, 480u32, 34u32, curTab,
+    b"Overview", b"Widgets", b"Inspector", b"Scroll & Modal"
+  )
+  mem[M_TAB] = nextTab.truncI32()
+
+  // Top-right quick controls: Open Modal + Theme toggle
+  val modalBtnX = satSub(w, 256u32).truncI32() // 1024 at 1280
+  if (ui.smallButton(gpu, 104u32, modalBtnX, 11i32, 110u32, 30u32, false, b"Open Modal")) {
+    mem[M_MODAL] = 1i32
+    mem[M_LAST_ACTION] = ACT_MODAL_OPEN
+  }
+  val themeBtnX = satSub(w, 134u32).truncI32() // 1146 at 1280
+  val themeLbl = if (mem[M_DARK] != 0i32) { b"Light Theme" } else { b"Dark Theme" }
+  if (ui.smallButton(gpu, 105u32, themeBtnX, 11i32, 118u32, 30u32, true, themeLbl)) {
+    mem[M_DARK] = if (mem[M_DARK] != 0i32) { 0i32 } else { 1i32 }
+    mem[M_LAST_ACTION] = ACT_THEME_FLIP
+  }
+}
+
+fun renderSidebar(ui: &mut Ui, gpu: &mut UiGpu, mem: &mut Slice<I32>) {
+  val t = ui.theme
+  val sbW = 236u32
+  val sbH = satSub(ui.winH, 52u32)
+  ui.emitFlatQuad(gpu, 0i32, 52i32, sbW, sbH, 0u32, 0u32, t.bgSidebar, 0u32)
+  ui.emitFlatQuad(gpu, 235i32, 52i32, 1u32, sbH, 0u32, 0u32, t.borderSubtle, 0u32)
+
+  // Section 1: Workspace Navigation (synced with Top Bar tabs, IDs 110..113)
+  ui.monoLabel(gpu, 16i32, 68i32, t.textMuted, b"WORKSPACE")
+  val curTab = memU32(mem, M_TAB, 3u32)
+  for (i in 0u32 until 4u32) {
+    val ny = 90i32 +% (i *% 36u32).truncI32()
+    val (hovered, _, clicked) = ui.clickInteract(110u32 +% i, 16i32, ny, 204u32, 32u32)
+    if (clicked) {
+      mem[M_TAB] = i.truncI32()
+    }
+    val selected = curTab == i || clicked
+    if (selected) {
+      ui.emitFlatQuad(gpu, 16i32, ny, 204u32, 32u32, 8u32, 1u32, t.accentSoft, withAlpha(t.accentTop, 0x90u32))
+      ui.emitFlatQuad(gpu, 18i32, ny +% 6i32, 3u32, 20u32, 2u32, 0u32, t.accentTop, 0u32)
+    } else if (hovered) {
+      ui.emitFlatQuad(gpu, 16i32, ny, 204u32, 32u32, 8u32, 0u32, t.bgElevated, 0u32)
+    }
+    val lbl = if (i == 0u32) { b"Overview" }
+      else if (i == 1u32) { b"Widgets Gallery" }
+      else if (i == 2u32) { b"Proof Inspector" }
+      else { b"Scroll & Modal" }
+    val fg = if (selected || hovered) { t.textPrimary } else { t.textSecondary }
+    ui.emitText(gpu, 30i32, ny +% 8i32, 15u32, FONT_SANS, fg, lbl)
+  }
+
+  ui.divider(gpu, 16i32, 244i32, 204u32)
+
+  // Section 2: Accent Color Swatches (IDs 120..124)
+  ui.monoLabel(gpu, 16i32, 258i32, t.textMuted, b"ACCENT COLOR")
+  val curAccent = memU32(mem, M_ACCENT, 4u32)
+  for (i in 0u32 until ACCENT_COUNT) {
+    val sx = 16i32 +% (i *% 43u32).truncI32()
+    if (ui.colorSwatch(gpu, 120u32 +% i, sx, 282i32, 32u32, i, curAccent == i)) {
+      mem[M_ACCENT] = i.truncI32()
+      mem[M_LAST_ACTION] = ACT_ACCENT_PICK
+    }
+  }
+  val activeAc = memU32(mem, M_ACCENT, 4u32)
+  var acBuf: Array<U8, 32> = [0u8; 32]
+  val ap = fmtLabelBytes(acBuf, b"Active: ", accentLabel(activeAc))
+  ui.emitTextSlice(gpu, 16i32, 324i32, 13u32, FONT_SANS, t.textSecondary, acBuf, ap)
+
+  ui.divider(gpu, 16i32, 348i32, 204u32)
+
+  // Section 3: Live Inspector Telemetry
+  ui.monoLabel(gpu, 16i32, 362i32, t.textMuted, b"LIVE TELEMETRY")
+  ui.emitFlatQuad(gpu, 16i32, 386i32, 204u32, 214u32, 10u32, 1u32, t.bgInput, t.borderSubtle)
+  ui.metricPair(gpu, 28i32, 398i32, 106i32, b"Mouse", ui.mouseX, ui.mouseY)
+  ui.metricRow(gpu, 28i32, 422i32, 106i32, b"Hot ID", mem[M_HOT])
+  ui.metricRow(gpu, 28i32, 446i32, 106i32, b"Active", ui.activeId.truncI32())
+  ui.metricRow(gpu, 28i32, 470i32, 106i32, b"Focus", ui.focusedId.truncI32())
+  ui.metricRow(gpu, 28i32, 494i32, 106i32, b"Quads", mem[M_PREV_QUADS])
+  ui.metricRow(gpu, 28i32, 518i32, 106i32, b"Texts", mem[M_PREV_TEXTS])
+  ui.metricRow(gpu, 28i32, 542i32, 106i32, b"Clicks", mem[M_CLICKS])
+  ui.metricRow(gpu, 28i32, 566i32, 106i32, b"Frame", mem[M_TICKS])
+
+  // Sidebar Footer Verification Card
+  ui.emitQuad(gpu, 16i32, 616i32, 204u32, 84u32, 10u32, 1u32, t.bgCardTop, t.bgCardBot, t.successBorder, 4u32, t.shadowSoft)
+  ui.monoLabel(gpu, 28i32, 628i32, t.successText, b"KERNEL VERIFIED")
+  ui.emitText(gpu, 28i32, 650i32, 15u32, FONT_SANS, t.textPrimary, b"26 / 26 BV Laws")
+  ui.monoLabel(gpu, 28i32, 674i32, t.textMuted, b"Pure Clever / AppMain")
+}
+
+export partial fun appMain(app: &mut UiApp, gpu: &mut UiGpu): U32 {
+  app.openWindow(b"CleverUI Studio", 1280u32, 720u32)
+
+  var mem: Array<I32, 64> = [0i32; 64]
+  var textBuf: Array<U8, 64> = [0u8; 64]
+  initStudioState(mem, textBuf)
+
+  while (app.nextFrame()) {
+    val nextTicks = app.ticks()
+    mem[M_TICKS] = nextTicks.truncI32()
+    mem[M_LAST_MX] = app.mouseX()
+    mem[M_LAST_MY] = app.mouseY()
+
+    updateSparkline(mem, nextTicks)
+
+    val isDark = mem[M_DARK] != 0i32
+    val accentIdx = memU32(mem, M_ACCENT, 4u32)
+    val modalOpen = mem[M_MODAL] != 0i32
+
+    // Tab key cycles workspace tabs when modal is closed and no input is focused
+    if (app.keyCode() == KEY_TAB && !modalOpen && app.focusedId() == 0u32) {
+      val curT = memU32(mem, M_TAB, 3u32)
+      mem[M_TAB] = ((curT +% 1u32) % 4u32).truncI32()
+    }
+
+    val cardRad = memU32(mem, M_SLIDER_RADIUS, 24u32)
+    app.frameStyled(
+      gpu,
+      makeTheme(isDark, accentIdx),
+      modalOpen,
+      mem[M_TOGGLE_SHADOWS] != 0i32,
+      mem[M_TOGGLE_GRAD] != 0i32,
+      cardRad
+    ) { ui, g ->
+      // Render Chrome (Top Bar + Left Sidebar)
+      renderTopBar(ui, g, mem)
+      val darkNow = mem[M_DARK] != 0i32
+      if (darkNow != ui.theme.dark) {
+        ui.setTheme(makeTheme(darkNow, memU32(mem, M_ACCENT, 4u32)))
+      }
+      renderSidebar(ui, g, mem)
+      val acAfter = memU32(mem, M_ACCENT, 4u32)
+      if (acAfter != accentIdx || darkNow != isDark) {
+        ui.setTheme(makeTheme(mem[M_DARK] != 0i32, acAfter))
+      }
+
+      // Render Active Workspace Tab
+      val tab = memU32(mem, M_TAB, 3u32)
+      if (tab == 0u32) {
+        renderOverviewTab(ui, g, mem, textBuf)
+      } else if (tab == 1u32) {
+        renderWidgetsTab(ui, g, mem, textBuf)
+      } else if (tab == 2u32) {
+        renderInspectorTab(ui, g, mem)
+      } else {
+        renderScrollModalTab(ui, g, mem)
+      }
+
+      // Render Modal Dialog on top (unblocking input exclusively for modal controls)
+      if (modalOpen) {
+        ui.setInputBlocked(false)
+        ui.resetClip(g)
+        val modalRes = ui.modalDialog(
+          g, 900u32,
+          b"Confirm Verified Action",
+          b"CleverUI blocks all background hit-testing while",
+          b"this elevated SDF modal is active. Click Confirm,",
+          b"Cancel, press Escape, or click the backdrop.",
+          b"26 BV PROOFS ACTIVE  |  ZERO TRAPS"
+        )
+        if (modalRes == MODAL_CONFIRMED) {
+          mem[M_MODAL] = 0i32
+          mem[M_MODAL_CONFIRMS] = mem[M_MODAL_CONFIRMS] +% 1i32
+          mem[M_CLICKS] = mem[M_CLICKS] +% 1i32
+          mem[M_LAST_ACTION] = ACT_MODAL_CONFIRM
+        } else if (modalRes == MODAL_CANCELLED) {
+          mem[M_MODAL] = 0i32
+          mem[M_LAST_ACTION] = ACT_MODAL_CANCEL
+        }
+      }
+
+      mem[M_QUADS] = ui.quads.truncI32()
+      mem[M_TEXTS] = ui.texts.truncI32()
+      mem[M_HOT] = ui.hotId.truncI32()
+      mem[M_ACTIVE] = ui.activeId.truncI32()
+      mem[M_FOCUSED] = ui.focusedId.truncI32()
+      mem[M_PREV_QUADS] = ui.quads.truncI32()
+      mem[M_PREV_TEXTS] = ui.texts.truncI32()
+    }
+
+    // Report telemetry snapshot for `--capture` JSON QA
+    app.reportStat(1u32, mem[M_TAB])
+    app.reportStat(2u32, mem[M_DARK])
+    app.reportStat(8u32, mem[M_MODAL])
+    app.reportStat(9u32, mem[M_CLICKS])
+    app.reportText(textBuf, memU32(mem, M_TEXT_LEN, 48u32))
+  }
+
+  app.close()
+  0u32
+}

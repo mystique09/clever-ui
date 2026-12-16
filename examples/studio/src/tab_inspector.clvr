@@ -1,0 +1,113 @@
+package clever_ui_studio
+
+import clever_ui.*
+
+// ============================================================================
+// Tab 2: Formal Verification & Live App Inspector (All 26 / 26 BV Laws)
+// ============================================================================
+
+fun lawNameBytes(idx: U32): Bytes {
+  if (idx == 0u32) { b"01. satSub_bounded" }
+  else if (idx == 1u32) { b"02. satSub_add_recover" }
+  else if (idx == 2u32) { b"03. satAddClamped_le_hi" }
+  else if (idx == 3u32) { b"04. clampU32_in_bounds" }
+  else if (idx == 4u32) { b"05. clampU32_idempotent" }
+  else if (idx == 5u32) { b"06. clip_x_within_window" }
+  else if (idx == 6u32) { b"07. clip_y_within_window" }
+  else if (idx == 7u32) { b"08. intersect_contained_in_parent" }
+  else if (idx == 8u32) { b"09. intersect_within_window" }
+  else if (idx == 9u32) { b"10. clampScroll_bounded" }
+  else if (idx == 10u32) { b"11. clampScroll_fits_zero" }
+  else if (idx == 11u32) { b"12. sliderPosToVal_in_range" }
+  else if (idx == 12u32) { b"13. sliderPosToVal_endpoints" }
+  else if (idx == 13u32) { b"14. sliderValToPos_in_track" }
+  else if (idx == 14u32) { b"15. packRgba_roundtrip" }
+  else if (idx == 15u32) { b"16. withAlpha_preserves_rgb" }
+  else if (idx == 16u32) { b"17. gpu_balanced_frame_ok" }
+  else if (idx == 17u32) { b"18. gpu_draw_outside_frame_errors" }
+  else if (idx == 18u32) { b"19. inset_contained_in_outer" }
+  else if (idx == 19u32) { b"20. splitTwo_sums_to_avail" }
+  else if (idx == 20u32) { b"21. splitFirst_endpoints" }
+  else if (idx == 21u32) { b"22. layoutAdvance_bounded" }
+  else if (idx == 22u32) { b"23. gridCellSpan_bounded" }
+  else if (idx == 23u32) { b"24. gridCellPos_bounded" }
+  else if (idx == 24u32) { b"25. app_balanced_lifecycle_ok" }
+  else { b"26. app_frame_outside_window_errors" }
+}
+
+fun renderInspectorTab(ui: &mut Ui, gpu: &mut UiGpu, mem: &mut Slice<I32>) {
+  val col1X = 256i32
+  val col2X = 768i32
+  val colW = 492u32
+
+  // Card P1: Complete 26-Law Matrix (256, 72, 492, 628)
+  ui.card(gpu, col1X, 72i32, colW, 628u32, b"Machine-Checked BV Laws (26 / 26)") { g ->
+    val t = this.theme
+    this.mutedLabel(g, 276i32, 108i32, b"All 26 invariants verified by CleverLang SAT/LRAT kernel")
+
+    // 26 compact rows at 21px pitch: y = 132..678 (22px padding above card bottom 700)
+    for (i in 0u32 until 26u32) {
+      val ry = 132i32 +% (i *% 21u32).truncI32()
+      if ((i & 1u32) == 0u32) {
+        this.emitFlatQuad(g, 276i32, ry, 452u32, 20u32, 5u32, 0u32, withAlpha(t.bgInput, 0xB0u32), 0u32)
+      }
+      this.emitFlatQuad(g, 284i32, ry +% 6i32, 7u32, 7u32, 3u32, 0u32, t.successText, 0u32)
+      this.emitText(g, 299i32, ry +% 3i32, 12u32, FONT_MONO, t.textPrimary, lawNameBytes(i))
+
+      // Crisp 12px mono PROVED badge right-aligned inside row
+      this.emitFlatQuad(g, 654i32, ry +% 2i32, 66u32, 16u32, 8u32, 1u32, t.successBg, t.successBorder)
+      this.emitCenteredText(g, 654i32, ry +% 2i32, 66u32, 16u32, 12u32, FONT_MONO, t.successText, b"PROVED")
+    }
+  }
+
+  // Card P2: GPU Capability Lifecycle Diagram (768, 72, 492, 290)
+  ui.card(gpu, col2X, 72i32, colW, 290u32, b"UiGpu Capability Lifecycle") { g ->
+    val t = this.theme
+    this.mutedLabel(g, 788i32, 114i32, b"cap class UiGpu models UiGpuModel (--caps=host --trap=return)")
+
+    // Connected pipeline stages
+    this.emitFlatQuad(g, 788i32, 146i32, 98u32, 34u32, 8u32, 1u32, t.accentSoft, t.accentTop)
+    this.emitCenteredText(g, 788i32, 146i32, 98u32, 34u32, 13u32, FONT_MONO, t.textPrimary, b"beginFrame")
+    this.emitText(g, 892i32, 155i32, 15u32, FONT_MONO, t.accentTop, b"->")
+
+    this.emitFlatQuad(g, 914i32, 146i32, 82u32, 34u32, 8u32, 1u32, t.bgElevated, t.borderStrong)
+    this.emitCenteredText(g, 914i32, 146i32, 82u32, 34u32, 13u32, FONT_MONO, t.textPrimary, b"setClip")
+    this.emitText(g, 1002i32, 155i32, 15u32, FONT_MONO, t.accentTop, b"->")
+
+    this.emitFlatQuad(g, 1024i32, 146i32, 98u32, 34u32, 8u32, 1u32, t.bgElevated, t.borderStrong)
+    this.emitCenteredText(g, 1024i32, 146i32, 98u32, 34u32, 13u32, FONT_MONO, t.textPrimary, b"draw* SDF")
+    this.emitText(g, 1128i32, 155i32, 15u32, FONT_MONO, t.accentTop, b"->")
+
+    this.emitFlatQuad(g, 1150i32, 146i32, 90u32, 34u32, 8u32, 1u32, t.successBg, t.successBorder)
+    this.emitCenteredText(g, 1150i32, 146i32, 90u32, 34u32, 13u32, FONT_MONO, t.successText, b"endFrame")
+
+    // Active window & scissor bounds box
+    this.emitFlatQuad(g, 788i32, 198i32, 452u32, 142u32, 10u32, 1u32, t.bgInput, t.borderSubtle)
+    this.metricPair(g, 804i32, 212i32, 980i32, b"Viewport (W,H)", this.winW.truncI32(), this.winH.truncI32())
+    this.metricPair(g, 804i32, 238i32, 980i32, b"Clip Pos (X,Y)", this.clip.x.truncI32(), this.clip.y.truncI32())
+    this.metricPair(g, 804i32, 264i32, 980i32, b"Clip Size(W,H)", this.clip.w.truncI32(), this.clip.h.truncI32())
+    this.metricRow(g, 804i32, 290i32, 980i32, b"Trap Status", 0i32)
+    this.metricRow(g, 804i32, 316i32, 980i32, b"Modal Confirms", mem[M_MODAL_CONFIRMS])
+  }
+
+  // Card P3: Live App State & Telemetry (768, 382, 492, 318)
+  ui.card(gpu, col2X, 382i32, colW, 318u32, b"Live Studio State & Telemetry") { g ->
+    val t = this.theme
+    this.emitFlatQuad(g, 788i32, 434i32, 452u32, 246u32, 10u32, 1u32, t.bgInput, t.borderSubtle)
+    this.metricRow(g, 804i32, 448i32, 944i32, b"mem[0] ticks", mem[M_TICKS])
+    this.metricRow(g, 804i32, 472i32, 944i32, b"mem[1] tab", mem[M_TAB])
+    this.metricRow(g, 804i32, 496i32, 944i32, b"mem[2] dark", mem[M_DARK])
+    this.metricRow(g, 804i32, 520i32, 944i32, b"mem[3] quads", mem[M_PREV_QUADS])
+    this.metricRow(g, 804i32, 544i32, 944i32, b"mem[4] texts", mem[M_PREV_TEXTS])
+
+    this.metricRow(g, 1030i32, 448i32, 1170i32, b"mem[5] hot", mem[M_HOT])
+    this.metricRow(g, 1030i32, 472i32, 1170i32, b"mem[6] active", this.activeId.truncI32())
+    this.metricRow(g, 1030i32, 496i32, 1170i32, b"mem[7] focus", this.focusedId.truncI32())
+    this.metricRow(g, 1030i32, 520i32, 1170i32, b"mem[8] modal", mem[M_MODAL])
+    this.metricRow(g, 1030i32, 544i32, 1170i32, b"mem[9] clicks", mem[M_CLICKS])
+
+    // Mini sparkline inside bottom of Inspector card
+    val head = memU32(mem, M_SPARK_HEAD, 19u32)
+    this.sparkline(g, 804i32, 576i32, 420u32, 90u32, mem, M_SPARK_BASE, 20u32, head)
+  }
+}

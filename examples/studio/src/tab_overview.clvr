@@ -1,0 +1,160 @@
+package clever_ui_studio
+
+import clever_ui.*
+
+// ============================================================================
+// Tab 0: Overview Dashboard
+// ============================================================================
+
+fun renderOverviewTab(ui: &mut Ui, gpu: &mut UiGpu, mem: &mut Slice<I32>, textBuf: &mut Slice<U8>) {
+  val col1X = 256i32
+  val col2X = 768i32
+  val colW = 492u32
+
+  // Card A1: Interactive Counter & Quick Actions (256, 72, 492, 186)
+  ui.card(gpu, col1X, 72i32, colW, 186u32, b"Interactive Counter") { g ->
+    val t = this.theme
+    this.mutedLabel(g, 276i32, 114i32, b"Immediate-mode hit testing + stateful actions")
+
+    // Big counter readout box (618, 86, 110, 46)
+    this.emitFlatQuad(g, 618i32, 86i32, 110u32, 46u32, 10u32, 1u32, t.accentSoft, t.accentTop)
+    var cBuf: Array<U8, 16> = [0u8; 16]
+    val cn = fmtI32(cBuf, mem[M_CLICKS])
+    this.emitCenteredSlice(g, 618i32, 86i32, 110u32, 46u32, 22u32, FONT_MONO, t.textPrimary, cBuf, cn)
+
+    // Action buttons (y = 146, h = 36)
+    if (this.button(g, 200u32, 276i32, 146i32, 112u32, 36u32, BTN_PRIMARY, b"+1 Count")) {
+      mem[M_CLICKS] = mem[M_CLICKS] +% 1i32
+      mem[M_LAST_ACTION] = ACT_INC1
+    }
+    if (this.button(g, 201u32, 398i32, 146i32, 112u32, 36u32, BTN_SECONDARY, b"+10 Burst")) {
+      mem[M_CLICKS] = mem[M_CLICKS] +% 10i32
+      mem[M_LAST_ACTION] = ACT_INC10
+    }
+    if (this.button(g, 202u32, 520i32, 146i32, 112u32, 36u32, BTN_OUTLINE, b"Modal")) {
+      mem[M_MODAL] = 1i32
+      mem[M_LAST_ACTION] = ACT_MODAL_OPEN
+    }
+    if (this.button(g, 203u32, 642i32, 146i32, 86u32, 36u32, BTN_DANGER, b"Reset")) {
+      mem[M_CLICKS] = 0i32
+      mem[M_LAST_ACTION] = ACT_RESET
+    }
+
+    // Status bar inside card
+    this.emitFlatQuad(g, 276i32, 200i32, 452u32, 38u32, 8u32, 1u32, t.bgInput, t.borderSubtle)
+    this.emitFlatQuad(g, 288i32, 214i32, 10u32, 10u32, 5u32, 0u32, t.accentTop, 0u32)
+    this.monoLabel(g, 308i32, 212i32, t.textSecondary, actionLabelBytes(mem[M_LAST_ACTION]))
+  }
+
+  // Card A2: Live Sliders, Progress & Switches (256, 278, 492, 236)
+  ui.card(gpu, col1X, 278i32, colW, 236u32, b"Live Sliders & Switches") { g ->
+    val t = this.theme
+
+    // Slider 1: Render Intensity (0..100)
+    val s1Cur = memU32(mem, M_SLIDER_INTENSITY, 100u32)
+    val s1Next = this.slider(g, 210u32, 276i32, 348i32, 452u32, 22u32, 0u32, 100u32, s1Cur)
+    mem[M_SLIDER_INTENSITY] = s1Next.truncI32()
+    this.emitText(g, 276i32, 326i32, 13u32, FONT_SANS, t.textSecondary, b"Render Intensity")
+    var p1Buf: Array<U8, 16> = [0u8; 16]
+    val p1Len = fmtU32Suffix(p1Buf, s1Next, b"%")
+    emitRightSlice(this, g, 728i32, 326i32, 13u32, FONT_MONO, t.accentTop, p1Buf, p1Len)
+
+    // Slider 2: Live Card Corner Radius (0..24 px)
+    val s2Cur = memU32(mem, M_SLIDER_RADIUS, 24u32)
+    val s2Next = this.slider(g, 211u32, 276i32, 402i32, 452u32, 22u32, 0u32, 24u32, s2Cur)
+    mem[M_SLIDER_RADIUS] = s2Next.truncI32()
+    this.emitText(g, 276i32, 380i32, 13u32, FONT_SANS, t.textSecondary, b"Card Corner Radius")
+    var p2Buf: Array<U8, 16> = [0u8; 16]
+    val p2Len = fmtU32Suffix(p2Buf, s2Next, b" px")
+    emitRightSlice(this, g, 728i32, 380i32, 13u32, FONT_MONO, t.accentTop, p2Buf, p2Len)
+
+    // Progress Bar reflecting Render Intensity
+    this.emitText(g, 276i32, 434i32, 13u32, FONT_SANS, t.textSecondary, b"Pipeline Utilization")
+    emitRightSlice(this, g, 728i32, 434i32, 13u32, FONT_MONO, t.textMuted, p1Buf, p1Len)
+    this.progressBar(g, 276i32, 456i32, 452u32, 12u32, s1Next)
+
+    // Two Pill Toggles
+    val shOn = this.toggle(g, 212u32, 276i32, 478i32, mem[M_TOGGLE_SHADOWS] != 0i32, b"Drop Shadows")
+    mem[M_TOGGLE_SHADOWS] = if (shOn) { 1i32 } else { 0i32 }
+    val anOn = this.toggle(g, 213u32, 504i32, 478i32, mem[M_TOGGLE_ANIM] != 0i32, b"Animate Wave")
+    mem[M_TOGGLE_ANIM] = if (anOn) { 1i32 } else { 0i32 }
+  }
+
+  // Card A3: Live Text Input (256, 534, 492, 166)
+  ui.card(gpu, col1X, 534i32, colW, 166u32, b"Text Input (TrueType + Caret)") { g ->
+    val t = this.theme
+    this.mutedLabel(g, 276i32, 576i32, b"Click field to focus, type ASCII, Backspace to delete")
+
+    val curLen = memU32(mem, M_TEXT_LEN, TEXT_MAX_LEN)
+    val (newLen, entered) = this.textInput(g, 220u32, 276i32, 602i32, 346u32, 38u32, textBuf, curLen, TEXT_MAX_LEN, b"Type text here...")
+    mem[M_TEXT_LEN] = newLen.truncI32()
+
+    val applyClicked = this.button(g, 221u32, 632i32, 602i32, 96u32, 38u32, BTN_PRIMARY, b"Apply")
+    if (entered || applyClicked) {
+      mem[M_TEXT_SUBMITS] = mem[M_TEXT_SUBMITS] +% 1i32
+      mem[M_CLICKS] = mem[M_CLICKS] +% 1i32
+      mem[M_LAST_ACTION] = ACT_TEXT_APPLY
+    }
+
+    var infoBuf: Array<U8, 48> = [0u8; 48]
+    var ip = bufPutBytes(infoBuf, 0u32, b"Chars: ")
+    ip = bufPutU32(infoBuf, ip, newLen)
+    ip = bufPutBytes(infoBuf, ip, b" / 48   |   Submits: ")
+    ip = bufPutI32(infoBuf, ip, mem[M_TEXT_SUBMITS])
+    this.emitTextSlice(g, 276i32, 656i32, 13u32, FONT_MONO, t.textMuted, infoBuf, ip)
+  }
+
+  // Card B1: Real-Time Sparkline Telemetry (768, 72, 492, 266)
+  ui.card(gpu, col2X, 72i32, colW, 266u32, b"GPU Frame Telemetry") { g ->
+    val t = this.theme
+    this.mutedLabel(g, 788i32, 114i32, b"20-sample live SDF bar chart (D3D11 / wgpu)")
+
+    val head = memU32(mem, M_SPARK_HEAD, 19u32)
+    this.sparkline(g, 788i32, 142i32, 452u32, 128u32, mem, M_SPARK_BASE, 20u32, head)
+
+    val spdCur = memU32Range(mem, M_SLIDER_SPEED, 1u32, 100u32)
+    val spdNext = this.slider(g, 230u32, 788i32, 304i32, 452u32, 20u32, 1u32, 100u32, spdCur)
+    mem[M_SLIDER_SPEED] = spdNext.truncI32()
+    this.emitText(g, 788i32, 282i32, 13u32, FONT_SANS, t.textSecondary, b"Telemetry Pulse Rate")
+    var spBuf: Array<U8, 16> = [0u8; 16]
+    val spLen = fmtU32Suffix(spBuf, spdNext, b" Hz")
+    emitRightSlice(this, g, 1240i32, 282i32, 13u32, FONT_MONO, t.accentTop, spBuf, spLen)
+  }
+
+  // Card B2: Formal Safety Proofs Summary (768, 358, 492, 192)
+  ui.card(gpu, col2X, 358i32, colW, 192u32, b"Formal Safety Proofs") { g ->
+    val t = this.theme
+    this.pillBadge(g, 1116i32, 372i32, 124u32, 24u32, t.successBg, t.successBorder, t.successText, FONT_MONO, b"26 / 26 PROVED")
+
+    val rowsY: Array<I32, 4> = [410i32, 442i32, 474i32, 506i32]
+    for (i in 0u64 until 4u64) {
+      val ry = rowsY[i]
+      this.emitFlatQuad(g, 788i32, ry +% 4i32, 8u32, 8u32, 4u32, 0u32, t.successText, 0u32)
+      val headTxt = if (i == 0u64) { b"Scissor & Clip:" }
+        else if (i == 1u64) { b"LayoutBox Math:" }
+        else if (i == 2u64) { b"Slider Domain:" }
+        else { b"Scroll & GPU:" }
+      val descTxt = if (i == 0u64) { b"clipX+clipW <= winW & nested intersect" }
+        else if (i == 1u64) { b"inset, splitH/V & gridCell overflow-free" }
+        else if (i == 2u64) { b"sliderPosToVal in [minV, maxV] exact" }
+        else { b"scroll <= maxScroll & balanced frame" }
+      this.monoLabel(g, 806i32, ry, t.textPrimary, headTxt)
+      this.emitText(g, 938i32, ry, 13u32, FONT_SANS, t.textSecondary, descTxt)
+    }
+  }
+
+  // Card B3: Renderer Toggles & Checkboxes (768, 570, 492, 130)
+  ui.card(gpu, col2X, 570i32, colW, 130u32, b"Renderer Checkboxes") { g ->
+    val c1 = this.checkbox(g, 240u32, 788i32, 618i32, mem[M_CHK_SCISSOR] != 0i32, b"Hardware Scissor")
+    mem[M_CHK_SCISSOR] = if (c1) { 1i32 } else { 0i32 }
+
+    val c2 = this.checkbox(g, 241u32, 1016i32, 618i32, mem[M_TOGGLE_GRAD] != 0i32, b"Card Gradients")
+    mem[M_TOGGLE_GRAD] = if (c2) { 1i32 } else { 0i32 }
+
+    val c3 = this.checkbox(g, 242u32, 788i32, 654i32, mem[M_CHK_AA] != 0i32, b"SDF Anti-Alias")
+    mem[M_CHK_AA] = if (c3) { 1i32 } else { 0i32 }
+
+    val c4 = this.checkbox(g, 243u32, 1016i32, 654i32, mem[M_CHK_PROOFS] != 0i32, b"Kernel Proofs")
+    mem[M_CHK_PROOFS] = if (c4) { 1i32 } else { 0i32 }
+  }
+}

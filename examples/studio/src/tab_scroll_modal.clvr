@@ -1,0 +1,134 @@
+package clever_ui_studio
+
+import clever_ui.*
+
+// ============================================================================
+// Tab 3: Hardware-Clipped ScrollArea & Modal Dialog
+// ============================================================================
+
+fun scrollItemTitle(idx: U32): Bytes {
+  val k = idx % 6u32
+  if (k == 0u32) { b"SDF Quad Batch Flushed" }
+  else if (k == 1u32) { b"Scissor Clip Rect Verified" }
+  else if (k == 2u32) { b"TrueType Atlas Glyph Pack" }
+  else if (k == 3u32) { b"BV Kernel Proof Checked" }
+  else if (k == 4u32) { b"Input Hit-Test Resolved" }
+  else { b"Frame Command Submitted" }
+}
+
+fun scrollItemTag(idx: U32): Bytes {
+  val k = idx % 4u32
+  if (k == 0u32) { b"WGPU" }
+  else if (k == 1u32) { b"PROOF" }
+  else if (k == 2u32) { b"FONT" }
+  else { b"CORE" }
+}
+
+fun renderScrollModalTab(ui: &mut Ui, gpu: &mut UiGpu, mem: &mut Slice<I32>) {
+  // Card S1: Hardware-Clipped Scrollable 24-Item List (256, 72, 620, 628)
+  ui.card(gpu, 256i32, 72i32, 620u32, 628u32, b"Hardware-Clipped ScrollArea (24 Items)") { g ->
+    val t = this.theme
+
+    // Scroll control buttons at top-right of card
+    val curScroll0 = clampScroll(i32ToNonNegU32(mem[M_SCROLL_Y]), SCROLL_CONTENT_H, 524u32)
+    var nextScroll = curScroll0
+    if (this.smallButton(g, 400u32, 670i32, 84i32, 56u32, 28u32, false, b"Up")) {
+      nextScroll = satSub(nextScroll, 108u32)
+    }
+    if (this.smallButton(g, 401u32, 732i32, 84i32, 66u32, 28u32, false, b"Down")) {
+      nextScroll = clampScroll(nextScroll +% 108u32, SCROLL_CONTENT_H, 524u32)
+    }
+    if (this.smallButton(g, 402u32, 804i32, 84i32, 52u32, 28u32, true, b"Top")) {
+      nextScroll = 0u32
+    }
+
+    val maxSc = satSub(SCROLL_CONTENT_H, 524u32)
+    var scBuf: Array<U8, 56> = [0u8; 56]
+    var sp = bufPutBytes(scBuf, 0u32, b"Scroll offset: ")
+    sp = bufPutU32(scBuf, sp, nextScroll)
+    sp = bufPutBytes(scBuf, sp, b" / ")
+    sp = bufPutU32(scBuf, sp, maxSc)
+    sp = bufPutBytes(scBuf, sp, b" px  (wheel or buttons)")
+    this.emitTextSlice(g, 276i32, 118i32, 13u32, FONT_MONO, t.textMuted, scBuf, sp)
+
+    // ScrollArea viewport: (276, 148, 580, 524) -> inner list width 564 + scrollbar
+    val finalScroll = this.scrollArea(g, 276i32, 148i32, 580u32, 524u32, SCROLL_CONTENT_H, nextScroll) { g2, sy ->
+      val tt = this.theme
+      val selRow = memU32(mem, M_SELECTED_ROW, 23u32)
+      val baseY = this.curY -% sy.truncI32()
+      for (i in 0u32 until SCROLL_ITEM_COUNT) {
+        val ry = baseY +% (i *% SCROLL_ROW_PITCH).truncI32()
+        // Keep partial edge rows to showcase real hardware scissor clipping
+        if (ry +% 48i32 > 144i32 && ry < 678i32) {
+          val id = 420u32 +% i
+          val (hovered, _, clicked) = this.clickInteract(id, this.curX, ry, this.curW, 48u32)
+          if (clicked) {
+            mem[M_SELECTED_ROW] = i.truncI32()
+            mem[M_SCROLL_HITS] = mem[M_SCROLL_HITS] +% 1i32
+            mem[M_LAST_ACTION] = ACT_ROW_SELECT
+          }
+          val isSel = selRow == i || clicked
+          val bg = if (isSel) { tt.accentSoft } else if (hovered) { tt.bgElevatedHover } else { tt.bgCardTop }
+          val brd = if (isSel) { tt.accentTop } else if (hovered) { tt.borderStrong } else { tt.borderSubtle }
+          this.emitFlatQuad(g2, this.curX, ry, this.curW, 48u32, 8u32, 1u32, bg, brd)
+
+          // Row number pill `#01..#24`
+          this.emitFlatQuad(g2, this.curX +% 10i32, ry +% 11i32, 42u32, 26u32, 6u32, 1u32, tt.bgElevated, tt.borderSubtle)
+          var nBuf: Array<U8, 8> = [0u8; 8]
+          var np = bufPutByte(nBuf, 0u32, 35u8) // '#'
+          np = bufPutU32Pad2(nBuf, np, i +% 1u32)
+          this.emitCenteredSlice(g2, this.curX +% 10i32, ry +% 11i32, 42u32, 26u32, 13u32, FONT_MONO, tt.accentTop, nBuf, np)
+
+          // Row title + subtitle
+          this.emitText(g2, this.curX +% 64i32, ry +% 9i32, 15u32, FONT_SANS, tt.textPrimary, scrollItemTitle(i))
+          this.monoLabel(g2, this.curX +% 64i32, ry +% 29i32, tt.textMuted, b"setScissorRect guaranteed in-bounds")
+
+          // Right tag pill
+          this.pillBadge(g2, this.curX +% 468i32, ry +% 12i32, 68u32, 24u32, tt.bgElevated, tt.borderSubtle, tt.textSecondary, FONT_MONO, scrollItemTag(i))
+        }
+      }
+    }
+    mem[M_SCROLL_Y] = finalScroll.truncI32()
+  }
+
+  // Card S2: Selected Entry Inspector (896, 72, 364, 290)
+  ui.card(gpu, 896i32, 72i32, 364u32, 290u32, b"Selected Entry") { g ->
+    val t = this.theme
+    val sel = memU32(mem, M_SELECTED_ROW, 23u32)
+    this.emitFlatQuad(g, 916i32, 122i32, 324u32, 160u32, 10u32, 1u32, t.bgInput, t.borderSubtle)
+
+    var idBuf: Array<U8, 24> = [0u8; 24]
+    var ip = bufPutBytes(idBuf, 0u32, b"Entry #")
+    ip = bufPutU32Pad2(idBuf, ip, sel +% 1u32)
+    this.emitTextSlice(g, 932i32, 136i32, 18u32, FONT_MONO, t.accentTop, idBuf, ip)
+    this.emitText(g, 932i32, 166i32, 15u32, FONT_SANS, t.textPrimary, scrollItemTitle(sel))
+    this.pillBadge(g, 932i32, 196i32, 82u32, 24u32, t.successBg, t.successBorder, t.successText, FONT_MONO, scrollItemTag(sel))
+    this.metricRow(g, 932i32, 232i32, 1072i32, b"Scroll Y (px)", mem[M_SCROLL_Y])
+    this.metricRow(g, 932i32, 254i32, 1072i32, b"Row Clicks", mem[M_SCROLL_HITS])
+
+    if (this.button(g, 410u32, 916i32, 302i32, 324u32, 38u32, BTN_SECONDARY, b"Next Entry")) {
+      mem[M_SELECTED_ROW] = ((sel +% 1u32) % SCROLL_ITEM_COUNT).truncI32()
+      mem[M_LAST_ACTION] = ACT_ROW_SELECT
+    }
+  }
+
+  // Card S3: Modal Dialog Launcher (896, 382, 364, 318)
+  ui.card(gpu, 896i32, 382i32, 364u32, 318u32, b"Modal Dialog Overlay") { g ->
+    val t = this.theme
+    this.label(g, 916i32, 434i32, b"Elevated card with dimmed")
+    this.label(g, 916i32, 456i32, b"backdrop, hit-test blocking,")
+    this.label(g, 916i32, 478i32, b"and Escape-to-dismiss.")
+
+    // Prominent Modal Launcher button: (916, 516, 324, 42) -> center (1078, 537)
+    if (this.button(g, 411u32, 916i32, 516i32, 324u32, 42u32, BTN_PRIMARY, b"Launch Modal Dialog")) {
+      mem[M_MODAL] = 1i32
+      mem[M_LAST_ACTION] = ACT_MODAL_OPEN
+    }
+
+    this.emitFlatQuad(g, 916i32, 578i32, 324u32, 98u32, 10u32, 1u32, t.bgInput, t.borderSubtle)
+    this.metricRow(g, 932i32, 594i32, 1110i32, b"Modal Confirms", mem[M_MODAL_CONFIRMS])
+    this.metricRow(g, 932i32, 620i32, 1110i32, b"Total Clicks", mem[M_CLICKS])
+    val stLbl = if (mem[M_MODAL] != 0i32) { b"Status: OPEN" } else { b"Status: CLOSED" }
+    this.monoLabel(g, 932i32, 646i32, t.accentTop, stLbl)
+  }
+}

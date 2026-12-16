@@ -1,0 +1,165 @@
+package clever_ui_studio
+
+import clever_ui.*
+
+// ============================================================================
+// CleverUI Studio — Persistent State Slots, Sparkline Wave & Status Helpers
+// ============================================================================
+
+// Pinned host/verifier telemetry slots `mem[0..9]`
+const M_TICKS: U64 = 0u64
+const M_TAB: U64 = 1u64            // 0=Overview, 1=Widgets, 2=Inspector, 3=Scroll & Modal
+const M_DARK: U64 = 2u64           // 1=GPUI Dark Slate, 0=Crisp Porcelain Light
+const M_QUADS: U64 = 3u64          // quads emitted this frame
+const M_TEXTS: U64 = 4u64          // text draw calls emitted this frame
+const M_HOT: U64 = 5u64            // hovered widget ID
+const M_ACTIVE: U64 = 6u64         // pressed/dragged widget ID
+const M_FOCUSED: U64 = 7u64        // focused text input ID
+const M_MODAL: U64 = 8u64          // modalOpen (0 or 1)
+const M_CLICKS: U64 = 9u64         // interactive clickCounter
+
+// Extended CleverUI Studio persistent state slots `mem[10..55]`
+const M_ACCENT: U64 = 10u64           // 0=Cyan, 1=Emerald, 2=Violet, 3=Amber, 4=Rose
+const M_TEXT_LEN: U64 = 11u64         // byte count in `textBuf`
+const M_SLIDER_INTENSITY: U64 = 12u64 // 0..100
+const M_SLIDER_RADIUS: U64 = 13u64    // 0..24 px
+const M_SLIDER_SPEED: U64 = 14u64     // 1..100
+const M_TOGGLE_SHADOWS: U64 = 15u64   // 0 or 1
+const M_TOGGLE_ANIM: U64 = 16u64      // 0 or 1
+const M_TOGGLE_GRAD: U64 = 17u64      // 0 or 1
+const M_CHK_SCISSOR: U64 = 18u64      // 0 or 1
+const M_CHK_PROOFS: U64 = 19u64       // 0 or 1
+const M_CHK_AA: U64 = 20u64           // 0 or 1
+const M_CHK_COMPACT: U64 = 21u64      // 0 or 1
+const M_SCROLL_Y: U64 = 22u64         // ScrollArea vertical offset (px)
+const M_MODAL_CONFIRMS: U64 = 23u64   // confirmed modal count
+const M_TEXT_SUBMITS: U64 = 24u64     // text input submit count
+const M_LAST_ACTION: U64 = 25u64      // action code for status banner
+const M_LAST_MX: U64 = 26u64          // last mouseX
+const M_LAST_MY: U64 = 27u64          // last mouseY
+const M_SELECTED_ROW: U64 = 28u64     // selected item in 24-row scroll list (0..23)
+const M_SPARK_HEAD: U64 = 29u64       // ring buffer index 0..19
+const M_PREV_QUADS: U64 = 30u64       // completed quad count from prior frame
+const M_PREV_TEXTS: U64 = 31u64       // completed text count from prior frame
+const M_SPARK_BASE: U64 = 32u64       // 20 sparkline samples in mem[32..51] (0..100)
+const M_DEMO_SLIDER_A: U64 = 52u64    // 0..255
+const M_DEMO_SLIDER_B: U64 = 53u64    // 0..1000
+const M_DEMO_PROGRESS: U64 = 54u64    // 0..100
+const M_SCROLL_HITS: U64 = 55u64      // row click count in Scroll & Modal tab
+
+const TEXT_MAX_LEN: U32 = 48u32
+const SPARK_N: U64 = 20u64
+const SCROLL_ITEM_COUNT: U32 = 24u32
+const SCROLL_ROW_PITCH: U32 = 54u32   // 48px row + 6px gap
+const SCROLL_CONTENT_H: U32 = 1296u32 // 24 * 54
+
+// Last-action codes for status banner
+const ACT_READY: I32 = 0i32
+const ACT_INC1: I32 = 1i32
+const ACT_INC10: I32 = 2i32
+const ACT_RESET: I32 = 3i32
+const ACT_MODAL_OPEN: I32 = 4i32
+const ACT_MODAL_CONFIRM: I32 = 5i32
+const ACT_MODAL_CANCEL: I32 = 6i32
+const ACT_TEXT_APPLY: I32 = 7i32
+const ACT_THEME_FLIP: I32 = 8i32
+const ACT_ACCENT_PICK: I32 = 9i32
+const ACT_ROW_SELECT: I32 = 10i32
+
+fun memU32(mem: &Slice<I32>, slot: U64, hi: U32): U32 =
+  clampU32(i32ToNonNegU32(mem[slot]), 0u32, hi)
+
+fun memU32Range(mem: &Slice<I32>, slot: U64, lo: U32, hi: U32): U32 =
+  clampU32(i32ToNonNegU32(mem[slot]), lo, hi)
+
+fun emitRightSlice(
+  ui: &mut Ui,
+  gpu: &mut UiGpu,
+  rightX: I32, y: I32,
+  fontSize: U32, fontKind: U32, rgba: U32,
+  buf: &Slice<U8>, count: U32
+) {
+  val tw = gpu.measureTextSlice(fontSize, fontKind, buf, count)
+  ui.emitTextSlice(gpu, rightX -% tw.truncI32(), y, fontSize, fontKind, rgba, buf, count)
+}
+
+fun actionLabelBytes(code: I32): Bytes {
+  if (code == ACT_INC1) { b"Incremented Counter (+1)" }
+  else if (code == ACT_INC10) { b"Burst Increment (+10)" }
+  else if (code == ACT_RESET) { b"Counter Reset to 0" }
+  else if (code == ACT_MODAL_OPEN) { b"Opened Modal Dialog" }
+  else if (code == ACT_MODAL_CONFIRM) { b"Confirmed Modal Action" }
+  else if (code == ACT_MODAL_CANCEL) { b"Dismissed Modal Dialog" }
+  else if (code == ACT_TEXT_APPLY) { b"Applied Text Input" }
+  else if (code == ACT_THEME_FLIP) { b"Switched Studio Theme" }
+  else if (code == ACT_ACCENT_PICK) { b"Updated Accent Palette" }
+  else if (code == ACT_ROW_SELECT) { b"Selected Clipped Log Row" }
+  else { b"Ready - All 26 BV Laws Proved" }
+}
+
+fun initStudioState(mem: &mut Slice<I32>, textBuf: &mut Slice<U8>) {
+  if (mem.len < 64u64 || textBuf.len < 64u64) { return }
+
+  for (i in 0u64 until mem.len) {
+    mem[i] = 0i32
+  }
+  for (i in 0u64 until textBuf.len) {
+    textBuf[i] = 0u8
+  }
+
+  mem[M_TICKS] = 0i32
+  mem[M_TAB] = 0i32                  // Overview
+  mem[M_DARK] = 1i32                 // GPUI Dark Slate theme
+  mem[M_ACCENT] = ACCENT_CYAN.truncI32()
+  mem[M_SLIDER_INTENSITY] = 72i32    // 72%
+  mem[M_SLIDER_RADIUS] = 12i32       // 12px rounded cards
+  mem[M_SLIDER_SPEED] = 56i32        // 56 Hz pulse
+  mem[M_TOGGLE_SHADOWS] = 1i32       // Soft drop shadows ON
+  mem[M_TOGGLE_ANIM] = 1i32          // Sparkline animation ON
+  mem[M_TOGGLE_GRAD] = 1i32          // Subtle card gradients ON
+  mem[M_CHK_SCISSOR] = 1i32
+  mem[M_CHK_PROOFS] = 1i32
+  mem[M_CHK_AA] = 1i32
+  mem[M_CHK_COMPACT] = 0i32
+  mem[M_DEMO_SLIDER_A] = 180i32
+  mem[M_DEMO_SLIDER_B] = 640i32
+  mem[M_DEMO_PROGRESS] = 72i32
+  mem[M_PREV_QUADS] = 84i32
+  mem[M_PREV_TEXTS] = 62i32
+
+  // Pre-fill `textBuf` with "Hello CleverUI!"
+  val initLen = bufPutBytes(textBuf, 0u32, b"Hello CleverUI!")
+  mem[M_TEXT_LEN] = initLen.truncI32()
+
+  // Seed smooth initial sparkline profile in mem[32..51]
+  val seed: Array<I32, 20> = [
+    34i32, 42i32, 51i32, 64i32, 72i32, 68i32, 56i32, 48i32, 54i32, 66i32,
+    78i32, 86i32, 80i32, 69i32, 60i32, 52i32, 62i32, 74i32, 82i32, 76i32
+  ]
+  for (i in 0u64 until SPARK_N) {
+    mem[M_SPARK_BASE + i] = seed[i]
+  }
+}
+
+// Deterministic integer triangle + harmonic wave generator for GPU telemetry sparkline
+fun updateSparkline(mem: &mut Slice<I32>, ticks: U32) {
+  if (mem[M_TOGGLE_ANIM] == 0i32) { return }
+  val speed = memU32Range(mem, M_SLIDER_SPEED, 1u32, 100u32)
+  val interval = clampU32(18u32 - (speed >> 3u32), 2u32, 16u32)
+  if ((ticks % interval) != 0u32) { return }
+
+  val head = memU32(mem, M_SPARK_HEAD, 19u32)
+  val intensity = memU32Range(mem, M_SLIDER_INTENSITY, 10u32, 100u32)
+  val phase = (ticks *% 3u32) & 63u32
+  val tri = if (phase < 32u32) { phase } else { 63u32 - phase } // 0..31
+  val harm = (ticks *% 7u32) & 15u32
+  val hTri = if (harm < 8u32) { harm } else { 15u32 - harm } // 0..7
+  val raw = 18u32 +% ((tri *% 2u32) +% (hTri *% 2u32)) // 18..94
+  val scaled = clampU32(((raw *% intensity) / 100u32) +% 12u32, 12u32, 98u32)
+
+  val slot = M_SPARK_BASE + head.toU64()
+  if (slot < mem.len) {
+    mem[slot] = scaled.truncI32()
+  }
+  mem[M_SPARK_HEAD] = ((head +% 1u32) % 20u32).truncI32()
+}

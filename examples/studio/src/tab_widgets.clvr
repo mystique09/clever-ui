@@ -1,0 +1,160 @@
+package clever_ui_studio
+
+import clever_ui.*
+
+// ============================================================================
+// Tab 1: Full Widgets Gallery
+// ============================================================================
+
+fun renderWidgetsTab(ui: &mut Ui, gpu: &mut UiGpu, mem: &mut Slice<I32>, textBuf: &mut Slice<U8>) {
+  val col1X = 256i32
+  val col2X = 768i32
+  val colW = 492u32
+
+  // Card W1: Button Variants (256, 72, 492, 196)
+  ui.card(gpu, col1X, 72i32, colW, 196u32, b"Button Variants") { g ->
+    val t = this.theme
+    this.mutedLabel(g, 276i32, 114i32, b"Primary, Secondary, Outline, and Danger interactive states")
+    if (this.button(g, 300u32, 276i32, 144i32, 106u32, 38u32, BTN_PRIMARY, b"Primary")) {
+      mem[M_CLICKS] = mem[M_CLICKS] +% 1i32
+      mem[M_LAST_ACTION] = ACT_INC1
+    }
+    if (this.button(g, 301u32, 392i32, 144i32, 106u32, 38u32, BTN_SECONDARY, b"Secondary")) {
+      mem[M_CLICKS] = mem[M_CLICKS] +% 1i32
+      mem[M_LAST_ACTION] = ACT_INC1
+    }
+    if (this.button(g, 302u32, 508i32, 144i32, 106u32, 38u32, BTN_OUTLINE, b"Outline")) {
+      mem[M_CLICKS] = mem[M_CLICKS] +% 1i32
+      mem[M_LAST_ACTION] = ACT_INC1
+    }
+    if (this.button(g, 303u32, 624i32, 144i32, 104u32, 38u32, BTN_DANGER, b"Danger")) {
+      mem[M_CLICKS] = 0i32
+      mem[M_LAST_ACTION] = ACT_RESET
+    }
+    this.pillBadge(g, 276i32, 204i32, 140u32, 28u32, t.accentSoft, t.accentTop, t.textPrimary, FONT_MONO, b"Accent Pill")
+    this.pillBadge(g, 426i32, 204i32, 142u32, 28u32, t.successBg, t.successBorder, t.successText, FONT_MONO, b"Verified OK")
+    this.pillBadge(g, 578i32, 204i32, 150u32, 28u32, t.bgElevated, t.borderStrong, t.textSecondary, FONT_MONO, b"Zero Heap UI")
+  }
+
+  // Card W2: Toggles & Checkboxes Matrix (256, 288, 492, 196)
+  ui.card(gpu, col1X, 288i32, colW, 196u32, b"Toggles & Checkboxes") { g ->
+    val t1 = this.toggle(g, 310u32, 276i32, 340i32, mem[M_TOGGLE_SHADOWS] != 0i32, b"SDF Drop Shadows")
+    mem[M_TOGGLE_SHADOWS] = if (t1) { 1i32 } else { 0i32 }
+    val t2 = this.toggle(g, 311u32, 276i32, 378i32, mem[M_TOGGLE_GRAD] != 0i32, b"Card Gradients")
+    mem[M_TOGGLE_GRAD] = if (t2) { 1i32 } else { 0i32 }
+    val t3 = this.toggle(g, 312u32, 276i32, 416i32, mem[M_TOGGLE_ANIM] != 0i32, b"Live Telemetry")
+    mem[M_TOGGLE_ANIM] = if (t3) { 1i32 } else { 0i32 }
+
+    val c1 = this.checkbox(g, 313u32, 506i32, 340i32, mem[M_CHK_SCISSOR] != 0i32, b"Scissor Clip")
+    mem[M_CHK_SCISSOR] = if (c1) { 1i32 } else { 0i32 }
+    val c2 = this.checkbox(g, 314u32, 506i32, 374i32, mem[M_CHK_PROOFS] != 0i32, b"BV Proofs")
+    mem[M_CHK_PROOFS] = if (c2) { 1i32 } else { 0i32 }
+    val c3 = this.checkbox(g, 315u32, 506i32, 408i32, mem[M_CHK_AA] != 0i32, b"SDF AA Edge")
+    mem[M_CHK_AA] = if (c3) { 1i32 } else { 0i32 }
+    val c4 = this.checkbox(g, 316u32, 506i32, 442i32, mem[M_CHK_COMPACT] != 0i32, b"Compact Mode")
+    mem[M_CHK_COMPACT] = if (c4) { 1i32 } else { 0i32 }
+  }
+
+  // Card W3: Accent Swatches & Live Radius Preview (256, 504, 492, 196)
+  ui.card(gpu, col1X, 504i32, colW, 196u32, b"Theme Swatches & Surface Preview") { g ->
+    val curAc = memU32(mem, M_ACCENT, 4u32)
+    for (i in 0u32 until ACCENT_COUNT) {
+      val sx = 276i32 +% (i *% 52u32).truncI32()
+      if (this.colorSwatch(g, 320u32 +% i, sx, 558i32, 38u32, i, curAc == i)) {
+        mem[M_ACCENT] = i.truncI32()
+        mem[M_LAST_ACTION] = ACT_ACCENT_PICK
+        this.setTheme(makeTheme(mem[M_DARK] != 0i32, i))
+      }
+    }
+    // Live surface preview box driven by M_SLIDER_RADIUS
+    val t = this.theme
+    val acNow = memU32(mem, M_ACCENT, 4u32)
+    val rad = memU32(mem, M_SLIDER_RADIUS, 24u32)
+    this.emitQuad(g, 276i32, 612i32, 452u32, 68u32, rad, 1u32, t.accentSoft, t.bgElevated, t.accentTop, 10u32, t.shadowSoft)
+    this.emitText(g, 294i32, 626i32, 15u32, FONT_SANS, t.textPrimary, b"Dynamic SDF Rounded Surface")
+    var rBuf: Array<U8, 40> = [0u8; 40]
+    var rp = bufPutBytes(rBuf, 0u32, b"radius = ")
+    rp = bufPutU32(rBuf, rp, rad)
+    rp = bufPutBytes(rBuf, rp, b" px  |  accent = ")
+    rp = bufPutBytes(rBuf, rp, accentLabel(acNow))
+    this.emitTextSlice(g, 294i32, 650i32, 13u32, FONT_MONO, t.textSecondary, rBuf, rp)
+  }
+
+  // Card W4: Multi-Range Sliders & Progress Bars (768, 72, 492, 304)
+  ui.card(gpu, col2X, 72i32, colW, 304u32, b"Sliders & Progress Bars") { g ->
+    val t = this.theme
+
+    val vA = memU32(mem, M_DEMO_SLIDER_A, 255u32)
+    val nA = this.slider(g, 330u32, 788i32, 144i32, 452u32, 22u32, 0u32, 255u32, vA)
+    mem[M_DEMO_SLIDER_A] = nA.truncI32()
+    this.emitText(g, 788i32, 122i32, 13u32, FONT_SANS, t.textSecondary, b"Alpha Channel (0..255)")
+    var bA: Array<U8, 16> = [0u8; 16]
+    val lA = fmtU32(bA, nA)
+    emitRightSlice(this, g, 1240i32, 122i32, 13u32, FONT_MONO, t.accentTop, bA, lA)
+
+    val vB = memU32(mem, M_DEMO_SLIDER_B, 1000u32)
+    val nB = this.slider(g, 331u32, 788i32, 200i32, 452u32, 22u32, 0u32, 1000u32, vB)
+    mem[M_DEMO_SLIDER_B] = nB.truncI32()
+    this.emitText(g, 788i32, 178i32, 13u32, FONT_SANS, t.textSecondary, b"Quad Budget (0..1000)")
+    var bB: Array<U8, 16> = [0u8; 16]
+    val lB = fmtU32(bB, nB)
+    emitRightSlice(this, g, 1240i32, 178i32, 13u32, FONT_MONO, t.accentTop, bB, lB)
+
+    val vR = memU32(mem, M_SLIDER_RADIUS, 24u32)
+    val nR = this.slider(g, 332u32, 788i32, 256i32, 452u32, 22u32, 0u32, 24u32, vR)
+    mem[M_SLIDER_RADIUS] = nR.truncI32()
+    this.emitText(g, 788i32, 234i32, 13u32, FONT_SANS, t.textSecondary, b"Surface Radius (0..24 px)")
+    var bR: Array<U8, 16> = [0u8; 16]
+    val lR = fmtU32Suffix(bR, nR, b" px")
+    emitRightSlice(this, g, 1240i32, 234i32, 13u32, FONT_MONO, t.accentTop, bR, lR)
+
+    val pctA = sliderPosToVal(nA, 255u32, 0u32, 100u32)
+    val pctB = sliderPosToVal(nB, 1000u32, 0u32, 100u32)
+    this.emitText(g, 788i32, 290i32, 13u32, FONT_SANS, t.textSecondary, b"Channel Fill Ratio")
+    var pABuf: Array<U8, 12> = [0u8; 12]
+    val pALen = fmtU32Suffix(pABuf, pctA, b"%")
+    emitRightSlice(this, g, 1240i32, 290i32, 13u32, FONT_MONO, t.textMuted, pABuf, pALen)
+    this.progressBar(g, 788i32, 310i32, 452u32, 12u32, pctA)
+
+    this.emitText(g, 788i32, 332i32, 13u32, FONT_SANS, t.textSecondary, b"Budget Fill Ratio")
+    var pBBuf: Array<U8, 12> = [0u8; 12]
+    val pBLen = fmtU32Suffix(pBBuf, pctB, b"%")
+    emitRightSlice(this, g, 1240i32, 332i32, 13u32, FONT_MONO, t.textMuted, pBBuf, pBLen)
+    this.progressBar(g, 788i32, 352i32, 452u32, 12u32, pctB)
+  }
+
+  // Card W5: Interactive Text Input & Presets (768, 396, 492, 304)
+  ui.card(gpu, col2X, 396i32, colW, 304u32, b"Text Input & Measurement") { g ->
+    val t = this.theme
+    this.mutedLabel(g, 788i32, 440i32, b"Live TrueType glyph width measured via cui_gpu_measure_text_slice")
+
+    val curLen = memU32(mem, M_TEXT_LEN, TEXT_MAX_LEN)
+    val (newLen, entered) = this.textInput(g, 340u32, 788i32, 470i32, 452u32, 42u32, textBuf, curLen, TEXT_MAX_LEN, b"Type text here...")
+    mem[M_TEXT_LEN] = newLen.truncI32()
+    if (entered) {
+      mem[M_TEXT_SUBMITS] = mem[M_TEXT_SUBMITS] +% 1i32
+      mem[M_LAST_ACTION] = ACT_TEXT_APPLY
+    }
+
+    // Preset text buttons
+    if (this.button(g, 341u32, 788i32, 530i32, 144u32, 34u32, BTN_SECONDARY, b"Hello CleverUI")) {
+      val n = bufPutBytes(textBuf, 0u32, b"Hello CleverUI!")
+      mem[M_TEXT_LEN] = n.truncI32()
+    }
+    if (this.button(g, 342u32, 942i32, 530i32, 144u32, 34u32, BTN_SECONDARY, b"26 BV Proofs")) {
+      val n = bufPutBytes(textBuf, 0u32, b"26 BV Proofs OK")
+      mem[M_TEXT_LEN] = n.truncI32()
+    }
+    if (this.button(g, 343u32, 1096i32, 530i32, 144u32, 34u32, BTN_OUTLINE, b"Clear Text")) {
+      mem[M_TEXT_LEN] = 0i32
+    }
+
+    // Measured pixel width readout box
+    val finalLen = memU32(mem, M_TEXT_LEN, TEXT_MAX_LEN)
+    val pxW = if (finalLen > 0u32) { g.measureTextSlice(15u32, FONT_MONO, textBuf, finalLen) } else { 0u32 }
+    this.emitFlatQuad(g, 788i32, 586i32, 452u32, 94u32, 10u32, 1u32, t.bgInput, t.borderSubtle)
+    this.metricRow(g, 804i32, 600i32, 974i32, b"Byte Length", finalLen.truncI32())
+    this.metricRow(g, 804i32, 626i32, 974i32, b"Measured Width", pxW.truncI32())
+    this.metricRow(g, 804i32, 652i32, 974i32, b"Submit Count", mem[M_TEXT_SUBMITS])
+  }
+}
