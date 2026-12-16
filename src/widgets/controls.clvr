@@ -1,0 +1,131 @@
+package clever_ui
+
+import self.math.*
+import self.gpu.*
+import self.theme.*
+import self.core.*
+
+// Interactive toggle switch, checkbox, verified-domain slider, and progress bar.
+
+// Pill Toggle Switch widget — returns new toggled state.
+fun Ui.toggle(
+  &mut this,
+  gpu: &mut UiGpu,
+  id: U32,
+  x: I32, y: I32,
+  on: Bool,
+  label: &Bytes
+): Bool {
+  val (hovered, _, clicked) = this.clickInteract(id, x, y, 196u32, 24u32)
+  val nextOn = if (clicked) { !on } else { on }
+
+  val t = this.theme
+  val trackW = 42u32
+  val trackH = 22u32
+  val trackBg = if (nextOn) { t.accentTop } else if (hovered) { t.bgElevatedHover } else { t.bgElevated }
+  val trackBot = if (nextOn) { t.accentBot } else { trackBg }
+  val trackBrd = if (nextOn) { t.accentBorder } else if (hovered) { t.borderStrong } else { t.borderSubtle }
+  this.emitQuad(gpu, x, y +% 1i32, trackW, trackH, 11u32, 1u32, trackBg, trackBot, trackBrd, 2u32, t.shadowSoft)
+
+  val knobX = if (nextOn) { x +% 23i32 } else { x +% 3i32 }
+  val knobCol = if (nextOn) { 0xFFFFFFFFu32 } else { t.textSecondary }
+  this.emitFlatQuad(gpu, knobX, y +% 4i32, 16u32, 16u32, 8u32, 0u32, knobCol, 0u32)
+  this.emitText(gpu, x +% 52i32, y +% 4i32, 15u32, FONT_SANS, if (hovered) { t.textPrimary } else { t.textSecondary }, label)
+  nextOn
+}
+
+// Checkbox widget — returns new checked state.
+fun Ui.checkbox(
+  &mut this,
+  gpu: &mut UiGpu,
+  id: U32,
+  x: I32, y: I32,
+  checked: Bool,
+  label: &Bytes
+): Bool {
+  val (hovered, _, clicked) = this.clickInteract(id, x, y, 204u32, 24u32)
+  val next = if (clicked) { !checked } else { checked }
+
+  val t = this.theme
+  val boxBg = if (next) { t.accentTop } else if (hovered) { t.bgElevatedHover } else { t.bgInput }
+  val boxBrd = if (next) { t.accentBorder } else if (hovered) { t.accentTop } else { t.borderStrong }
+  this.emitFlatQuad(gpu, x, y +% 2i32, 20u32, 20u32, 5u32, 1u32, boxBg, boxBrd)
+  if (next) {
+    // Crisp inner check indicator pip
+    this.emitFlatQuad(gpu, x +% 5i32, y +% 7i32, 10u32, 10u32, 3u32, 0u32, t.textOnAccent, 0u32)
+  }
+  this.emitText(gpu, x +% 30i32, y +% 4i32, 15u32, FONT_SANS, if (hovered || next) { t.textPrimary } else { t.textSecondary }, label)
+  next
+}
+
+// Interactive Slider widget (click-and-drag, proved domain clamping).
+fun Ui.slider(
+  &mut this,
+  gpu: &mut UiGpu,
+  id: U32,
+  x: I32, y: I32, w: U32, h: U32,
+  minV: U32, maxV: U32, curV: U32
+): U32 {
+  val hovered = this.hit(x, y, w, h)
+  if (hovered) {
+    this = this.copy(hotId = id)
+    if (this.lmbPressed && this.activeId == 0u32) {
+      this = this.copy(activeId = id)
+    }
+  }
+  var nextV = clampU32(curV, minV, maxV)
+  val isActive = this.activeId == id
+  if (isActive && (this.lmbHeld || this.lmbPressed)) {
+    val relI64 = this.mouseX.toI64() - x.toI64()
+    val relClamped = if (relI64 <= 0i64) { 0u32 }
+      else if (relI64 >= w.toI64()) { w }
+      else { relI64.truncU32() }
+    nextV = sliderPosToVal(relClamped, w, minV, maxV)
+  }
+  if (isActive && this.lmbReleased) {
+    this = this.copy(activeId = 0u32)
+  }
+
+  val t = this.theme
+  val trackH = 8u32
+  val trackY = y +% (satSub(h, trackH) >> 1u32).truncI32()
+  // Track background
+  this.emitFlatQuad(gpu, x, trackY, w, trackH, 4u32, 1u32, t.bgInput, t.borderSubtle)
+
+  // Filled accent segment (proved knobPos <= w)
+  val knobPos = sliderValToPos(nextV, minV, maxV, w)
+  val fillW = maxU32(knobPos, if (knobPos > 0u32) { 8u32 } else { 0u32 })
+  if (fillW > 0u32) {
+    this.emitQuad(gpu, x, trackY, minU32(fillW, w), trackH, 4u32, 0u32, t.accentTop, t.accentBot, 0u32, 0u32, 0u32)
+  }
+
+  // Glowing circular knob
+  val knobSize = if (isActive || hovered) { 20u32 } else { 18u32 }
+  val halfKnob = knobSize >> 1u32
+  val kx = x +% knobPos.truncI32() -% halfKnob.truncI32()
+  val ky = y +% (satSub(h, knobSize) >> 1u32).truncI32()
+  val knobFill = if (isActive) { t.accentHover } else { 0xFFFFFFFFu32 }
+  val knobBrd = if (isActive || hovered) { t.accentBorder } else { t.accentTop }
+  val glow = if (isActive || hovered) { 8u32 } else { 4u32 }
+  val glowCol = if (isActive || hovered) { withAlpha(t.accentTop, 0x70u32) } else { t.shadowSoft }
+  this.emitQuad(gpu, kx, ky, knobSize, knobSize, halfKnob, 2u32, knobFill, knobFill, knobBrd, glow, glowCol)
+  nextV
+}
+
+// Progress Bar widget (rounded track + gradient fill + clamped 0..100%).
+fun Ui.progressBar(
+  &mut this,
+  gpu: &mut UiGpu,
+  x: I32, y: I32, w: U32, h: U32,
+  pct0: U32
+) {
+  val pct = clampU32(pct0, 0u32, 100u32)
+  val t = this.theme
+  val rad = h >> 1u32
+  this.emitFlatQuad(gpu, x, y, w, h, rad, 1u32, t.bgInput, t.borderSubtle)
+  val fillW = sliderValToPos(pct, 0u32, 100u32, w)
+  if (fillW > 0u32) {
+    val drawW = minU32(maxU32(fillW, h), w)
+    this.emitQuad(gpu, x, y, drawW, h, rad, 0u32, t.accentHover, t.accentBot, 0u32, 0u32, 0u32)
+  }
+}

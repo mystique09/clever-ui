@@ -1,0 +1,88 @@
+package clever_ui
+
+import self.math.*
+import self.gpu.*
+import self.theme.*
+import self.core.*
+
+// Interactive TextInput widget with focus ring, ASCII typing, Backspace,
+// hardware scissor clipping, and measured TrueType caret.
+
+fun Ui.textInput(
+  &mut this,
+  gpu: &mut UiGpu,
+  id: U32,
+  x: I32, y: I32, w: U32, h: U32,
+  textBuf: &mut Slice<U8>,
+  curLen0: U32,
+  maxLen0: U32,
+  placeholder: &Bytes
+): (U32, Bool) {
+  val capLimit = if (textBuf.len < maxLen0.toU64()) { textBuf.len.truncU32() } else { maxLen0 }
+  var len = clampU32(curLen0, 0u32, capLimit)
+  val hovered = this.hit(x, y, w, h)
+  if (hovered) {
+    this = this.copy(hotId = id)
+  }
+  if (this.lmbPressed && !this.inputBlocked) {
+    if (hovered) {
+      this = this.copy(focusedId = id, activeId = id)
+    } else if (this.focusedId == id) {
+      this = this.copy(focusedId = 0u32)
+    }
+  }
+  if (this.activeId == id && this.lmbReleased) {
+    this = this.copy(activeId = 0u32)
+  }
+
+  val isFocused = this.focusedId == id && !this.inputBlocked
+  var submitted = false
+  if (isFocused) {
+    // Handle printable ASCII typing
+    if (this.charCode >= 32u32 && this.charCode <= 126u32 && len < capLimit) {
+      val idx = len.toU64()
+      if (idx < textBuf.len) {
+        textBuf[idx] = this.charCode.truncU8()
+        len = len +% 1u32
+      }
+    }
+    // Handle Backspace, Enter, Escape
+    if (this.keyCode == KEY_BACKSPACE && len > 0u32) {
+      len = len - 1u32
+    } else if (this.keyCode == KEY_ENTER) {
+      submitted = true
+    } else if (this.keyCode == KEY_ESCAPE) {
+      this = this.copy(focusedId = 0u32)
+    }
+  }
+
+  val t = this.theme
+  val brdW = if (isFocused) { 2u32 } else { 1u32 }
+  val brdCol = if (isFocused) { t.accentTop } else if (hovered) { t.borderStrong } else { t.borderSubtle }
+  val glow = if (isFocused) { 8u32 } else { 0u32 }
+  val glowCol = if (isFocused) { withAlpha(t.accentTop, 0x55u32) } else { 0u32 }
+  this.emitQuad(gpu, x, y, w, h, 8u32, brdW, t.bgInput, t.bgInput, brdCol, glow, glowCol)
+
+  // Clip text inside the input field using verified scissor clamping
+  val innerX = i32ToNonNegU32(x +% 10i32)
+  val innerY = i32ToNonNegU32(y +% 4i32)
+  val prevClip = this.pushIntersectClip(gpu, RectU(innerX, innerY, satSub(w, 20u32), satSub(h, 8u32)))
+
+  val textX = x +% 12i32
+  val textY = y +% (satSub(h, 15u32) >> 1u32).truncI32()
+  if (len > 0u32) {
+    this.emitTextSlice(gpu, textX, textY, 15u32, FONT_MONO, t.textPrimary, textBuf, len)
+  } else {
+    this.emitText(gpu, textX, textY, 15u32, FONT_SANS, t.textMuted, placeholder)
+  }
+
+  // Blinking caret placed via real `gpu.measureTextSlice`
+  if (isFocused && ((this.ticks >> 4u32) & 1u32) == 0u32) {
+    val caretOff = if (len > 0u32) { gpu.measureTextSlice(15u32, FONT_MONO, textBuf, len) } else { 0u32 }
+    val cx = textX +% caretOff.truncI32() +% 1i32
+    this.emitFlatQuad(gpu, cx, y +% 8i32, 2u32, satSub(h, 16u32), 1u32, 0u32, t.accentHover, 0u32)
+  }
+
+  this.setVerifiedClip(gpu, prevClip)
+  (len, submitted)
+}

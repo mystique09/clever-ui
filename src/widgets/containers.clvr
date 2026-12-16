@@ -1,0 +1,131 @@
+package clever_ui
+
+import self.math.*
+import self.gpu.*
+import self.theme.*
+import self.core.*
+
+// Containers, typography, badges, dividers, and telemetry metric rows.
+
+// Reusable Card container with GPUI styling & zero-cost receiver lambda.
+fun Ui.card(
+  &mut this,
+  gpu: &mut UiGpu,
+  x: I32, y: I32, w: U32, h: U32,
+  title: &Bytes,
+  body: (&mut Ui).(&mut UiGpu) -> Unit
+) {
+  val t = this.theme
+  val rad = clampU32(this.cardRadius, 4u32, 20u32)
+  this.emitQuad(gpu, x, y, w, h, rad, 1u32, t.bgCardTop, t.bgCardBot, t.borderSubtle, 12u32, t.shadowSoft)
+  this.emitText(gpu, x +% 20i32, y +% 16i32, 18u32, FONT_SANS, t.textPrimary, title)
+  val savedX = this.curX
+  val savedY = this.curY
+  val savedW = this.curW
+  this = this.copy(curX = x +% 20i32, curY = y +% 48i32, curW = satSub(w, 40u32))
+  body(this, gpu)
+  this = this.copy(curX = savedX, curY = savedY, curW = savedW)
+}
+
+// Card container integrated with `LayoutBox` auto-layout for its inner content area.
+fun Ui.cardBox(
+  &mut this,
+  gpu: &mut UiGpu,
+  r: RectI,
+  gap: U32,
+  title: &Bytes,
+  body: (&mut Ui).(&mut UiGpu, &mut LayoutBox) -> Unit
+) {
+  val t = this.theme
+  val rad = clampU32(this.cardRadius, 4u32, 20u32)
+  this.emitQuad(gpu, r.x, r.y, r.w, r.h, rad, 1u32, t.bgCardTop, t.bgCardBot, t.borderSubtle, 12u32, t.shadowSoft)
+  this.emitText(gpu, r.x +% 20i32, r.y +% 16i32, 18u32, FONT_SANS, t.textPrimary, title)
+  var inner = layoutBox(r.x +% 20i32, r.y +% 48i32, satSub(r.w, 40u32), satSub(r.h, 64u32), gap)
+  val savedX = this.curX
+  val savedY = this.curY
+  val savedW = this.curW
+  this = this.copy(curX = inner.x, curY = inner.y, curW = inner.w)
+  body(this, gpu, inner)
+  this = this.copy(curX = savedX, curY = savedY, curW = savedW)
+}
+
+// Reusable generic Panel container with receiver lambda.
+fun Ui.panel(
+  &mut this,
+  gpu: &mut UiGpu,
+  x: I32, y: I32, w: U32, h: U32,
+  radius: U32,
+  fillTop: U32, fillBot: U32, borderRgba: U32, shadowBlur: U32,
+  body: (&mut Ui).(&mut UiGpu) -> Unit
+) {
+  this.emitQuad(gpu, x, y, w, h, radius, 1u32, fillTop, fillBot, borderRgba, shadowBlur, this.theme.shadowSoft)
+  val savedX = this.curX
+  val savedY = this.curY
+  val savedW = this.curW
+  this = this.copy(curX = x +% 14i32, curY = y +% 12i32, curW = satSub(w, 28u32))
+  body(this, gpu)
+  this = this.copy(curX = savedX, curY = savedY, curW = savedW)
+}
+
+// Pill Badge widget.
+fun Ui.pillBadge(
+  &mut this,
+  gpu: &mut UiGpu,
+  x: I32, y: I32, w: U32, h: U32,
+  bg: U32, border: U32, fg: U32,
+  fontKind: U32,
+  text: &Bytes
+) {
+  this.emitFlatQuad(gpu, x, y, w, h, h >> 1u32, 1u32, bg, border)
+  this.emitCenteredText(gpu, x, y, w, h, 13u32, fontKind, fg, text)
+}
+
+// 1px horizontal hairline divider.
+fun Ui.divider(&mut this, gpu: &mut UiGpu, x: I32, y: I32, w: U32) {
+  this.emitFlatQuad(gpu, x, y, w, 1u32, 0u32, 0u32, this.theme.borderSubtle, 0u32)
+}
+
+// Typography helpers.
+fun Ui.heading(&mut this, gpu: &mut UiGpu, x: I32, y: I32, text: &Bytes) {
+  this.emitText(gpu, x, y, 18u32, FONT_SANS, this.theme.textPrimary, text)
+}
+
+fun Ui.label(&mut this, gpu: &mut UiGpu, x: I32, y: I32, text: &Bytes) {
+  this.emitText(gpu, x, y, 15u32, FONT_SANS, this.theme.textSecondary, text)
+}
+
+fun Ui.mutedLabel(&mut this, gpu: &mut UiGpu, x: I32, y: I32, text: &Bytes) {
+  this.emitText(gpu, x, y, 13u32, FONT_SANS, this.theme.textMuted, text)
+}
+
+fun Ui.monoLabel(&mut this, gpu: &mut UiGpu, x: I32, y: I32, rgba: U32, text: &Bytes) {
+  this.emitText(gpu, x, y, 13u32, FONT_MONO, rgba, text)
+}
+
+// Key/value monospace metric row (`key` at `x`, formatted integer `value` at `valX`).
+fun Ui.metricRow(
+  &mut this,
+  gpu: &mut UiGpu,
+  x: I32, y: I32, valX: I32,
+  key: &Bytes,
+  value: I32
+) {
+  this.emitText(gpu, x, y, 13u32, FONT_MONO, this.theme.textMuted, key)
+  var buf: Array<U8, 24> = [0u8; 24]
+  val n = fmtI32(buf, value)
+  this.emitTextSlice(gpu, valX, y, 13u32, FONT_MONO, this.theme.textPrimary, buf, n)
+}
+
+// Key/value monospace pair row (`key` at `x`, formatted `"a, b"` at `valX`).
+fun Ui.metricPair(
+  &mut this,
+  gpu: &mut UiGpu,
+  x: I32, y: I32, valX: I32,
+  key: &Bytes,
+  a: I32, b: I32
+) {
+  this.emitText(gpu, x, y, 13u32, FONT_MONO, this.theme.textMuted, key)
+  var buf: Array<U8, 28> = [0u8; 28]
+  val n = fmtPair(buf, a, b)
+  this.emitTextSlice(gpu, valX, y, 13u32, FONT_MONO, this.theme.textPrimary, buf, n)
+}

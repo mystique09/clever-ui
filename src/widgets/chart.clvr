@@ -1,0 +1,52 @@
+package clever_ui
+
+import self.math.*
+import self.gpu.*
+import self.theme.*
+import self.core.*
+
+// Real-time animated SDF Sparkline Column Chart (app-agnostic ring buffer reader).
+
+fun Ui.sparkline(
+  &mut this,
+  gpu: &mut UiGpu,
+  x: I32, y: I32, w: U32, h: U32,
+  samples: &Slice<I32>,
+  baseOffset: U64,
+  count: U32,
+  headIdx: U32
+) {
+  val t = this.theme
+  this.emitFlatQuad(gpu, x, y, w, h, 10u32, 1u32, t.bgInput, t.borderSubtle)
+
+  // 3 subtle horizontal reference gridlines
+  val gStep = h >> 2u32
+  for (g in 1u32 until 4u32) {
+    val gy = y +% (g *% gStep).truncI32()
+    this.emitFlatQuad(gpu, x +% 10i32, gy, satSub(w, 20u32), 1u32, 0u32, 0u32, withAlpha(t.borderSubtle, 0x80u32), 0u32)
+  }
+
+  if (count == 0u32) { return }
+
+  val padX = 14u32
+  val padY = 12u32
+  val innerW = satSub(w, padX *% 2u32)
+  val innerH = satSub(h, padY *% 2u32)
+  val gap = 5u32
+  val rawBarW = gridCellSpan(innerW, count, gap)
+  val barW = if (rawBarW > 0u32) { rawBarW } else { 4u32 }
+
+  for (i in 0u32 until count) {
+    val ringIdx = (headIdx +% i) % count
+    val slot = baseOffset +% ringIdx.toU64()
+    val rawVal = if (slot < samples.len) { samples[slot] } else { 50i32 }
+    val sample = clampU32(i32ToNonNegU32(rawVal), 6u32, 100u32)
+    val barH = maxU32(6u32, sliderValToPos(sample, 0u32, 100u32, innerH))
+    val offX = gridCellPos(0u32, i, barW, gap, innerW)
+    val bx = x +% padX.truncI32() +% offX.truncI32()
+    val by = y +% padY.truncI32() +% satSub(innerH, barH).truncI32()
+    val topCol = if (i == count - 1u32) { t.accentHover } else { t.accentTop }
+    val botCol = withAlpha(t.accentBot, 0xB8u32)
+    this.emitQuad(gpu, bx, by, minU32(barW, satSub(innerW, offX)), barH, 4u32, 0u32, topCol, botCol, 0u32, 0u32, 0u32)
+  }
+}

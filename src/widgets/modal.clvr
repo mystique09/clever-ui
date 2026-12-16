@@ -1,0 +1,72 @@
+package clever_ui
+
+import self.math.*
+import self.gpu.*
+import self.theme.*
+import self.core.*
+
+// Elevated Modal Dialog overlay with dimmed backdrop, Escape-to-dismiss, and backdrop click-out.
+
+const MODAL_OPEN: U32 = 0u32
+const MODAL_CANCELLED: U32 = 1u32
+const MODAL_CONFIRMED: U32 = 2u32
+
+// Returns MODAL_OPEN (0), MODAL_CANCELLED (1), or MODAL_CONFIRMED (2).
+fun Ui.modalDialog(
+  &mut this,
+  gpu: &mut UiGpu,
+  baseId: U32,
+  title: &Bytes,
+  line1: &Bytes,
+  line2: &Bytes,
+  line3: &Bytes,
+  badgeText: &Bytes
+): U32 {
+  val t = this.theme
+  // Dimmed full-screen backdrop
+  this.emitFlatQuad(gpu, 0i32, 0i32, this.winW, this.winH, 0u32, 0u32, t.backdrop, 0u32)
+
+  val mw = 460u32
+  val mh = 250u32
+  val mx = (satSub(this.winW, mw) >> 1u32).truncI32()
+  val my = (satSub(this.winH, mh) >> 1u32).truncI32()
+
+  // Escape closes modal immediately
+  if (this.keyCode == KEY_ESCAPE) {
+    return MODAL_CANCELLED
+  }
+
+  // Click outside modal card on backdrop closes modal
+  val insideCard = this.hit(mx, my, mw, mh)
+  if (!insideCard && this.lmbPressed) {
+    return MODAL_CANCELLED
+  }
+
+  // Elevated modal card with soft drop shadow & top accent bar
+  this.emitQuad(gpu, mx, my, mw, mh, 14u32, 1u32, t.bgCardTop, t.bgCardBot, t.accentTop, 24u32, t.shadowModal)
+  this.emitFlatQuad(gpu, mx +% 24i32, my +% 1i32, satSub(mw, 48u32), 3u32, 2u32, 0u32, t.accentTop, 0u32)
+
+  // Title & top-right close button
+  this.emitText(gpu, mx +% 24i32, my +% 24i32, 18u32, FONT_SANS, t.textPrimary, title)
+  val closeHit = this.smallButton(gpu, baseId, mx +% 408i32, my +% 18i32, 32u32, 32u32, false, b"X")
+
+  // Body lines
+  this.emitText(gpu, mx +% 24i32, my +% 66i32, 15u32, FONT_SANS, t.textSecondary, line1)
+  this.emitText(gpu, mx +% 24i32, my +% 90i32, 15u32, FONT_SANS, t.textSecondary, line2)
+  this.emitText(gpu, mx +% 24i32, my +% 114i32, 15u32, FONT_SANS, t.textSecondary, line3)
+
+  // Verified info pill
+  this.pillBadge(gpu, mx +% 24i32, my +% 148i32, 286u32, 28u32, t.successBg, t.successBorder, t.successText, FONT_MONO, badgeText)
+
+  // Bottom action buttons
+  val cancelHit = this.button(gpu, baseId +% 1u32, mx +% 224i32, my +% 196i32, 100u32, 36u32, BTN_SECONDARY, b"Cancel")
+  val confirmHit = this.button(gpu, baseId +% 2u32, mx +% 336i32, my +% 196i32, 100u32, 36u32, BTN_PRIMARY, b"Confirm")
+
+  if (confirmHit || this.keyCode == KEY_ENTER) {
+    MODAL_CONFIRMED
+  } else if (closeHit || cancelHit) {
+    MODAL_CANCELLED
+  } else {
+    MODAL_OPEN
+  }
+}

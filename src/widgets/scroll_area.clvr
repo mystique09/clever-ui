@@ -1,0 +1,63 @@
+package clever_ui
+
+import self.math.*
+import self.gpu.*
+import self.theme.*
+import self.core.*
+
+// Hardware-clipped ScrollArea container with receiver lambda, wheel scroll, and proportional thumb.
+
+fun Ui.scrollArea(
+  &mut this,
+  gpu: &mut UiGpu,
+  x: I32, y: I32, w: U32, h: U32,
+  contentH: U32,
+  scrollY0: U32,
+  body: (&mut Ui).(&mut UiGpu, U32) -> Unit
+): U32 {
+  val t = this.theme
+  val viewW = satSub(w, 16u32)
+  var scrollY = clampScroll(scrollY0, contentH, h)
+
+  // Wheel scrolling when pointer is over the scroll viewport
+  if (this.hit(x, y, w, h) && this.wheelDelta != 0i32) {
+    val clampedWheel = clampI32(this.wheelDelta, -16i32, 16i32)
+    val delta = clampedWheel * 36i32
+    val nextI64 = scrollY.toI64() - delta.toI64()
+    val nextU32 = if (nextI64 <= 0i64) { 0u32 } else { nextI64.truncU32() }
+    scrollY = clampScroll(nextU32, contentH, h)
+  }
+
+  // Viewport recessed backdrop
+  this.emitFlatQuad(gpu, x, y, viewW, h, 10u32, 1u32, t.bgInput, t.borderSubtle)
+
+  // Hardware scissor clip intersected with current clip & clamped to window (proved!)
+  val cx = i32ToNonNegU32(x +% 2i32)
+  val cy = i32ToNonNegU32(y +% 2i32)
+  val prevClip = this.pushIntersectClip(gpu, RectU(cx, cy, satSub(viewW, 4u32), satSub(h, 4u32)))
+
+  val savedX = this.curX
+  val savedY = this.curY
+  val savedW = this.curW
+  this = this.copy(curX = x +% 8i32, curY = y +% 8i32, curW = satSub(viewW, 16u32))
+  body(this, gpu, scrollY)
+  this = this.copy(curX = savedX, curY = savedY, curW = savedW)
+
+  // Restore outer clip immediately
+  this.setVerifiedClip(gpu, prevClip)
+
+  // Visual scrollbar track + proportional thumb
+  val sbX = x +% viewW.truncI32() +% 6i32
+  val sbW = 10u32
+  this.emitFlatQuad(gpu, sbX, y, sbW, h, 5u32, 1u32, t.bgInput, t.borderSubtle)
+  val maxScroll = satSub(contentH, h)
+  if (contentH > 0u32 && h > 16u32) {
+    val thumbMin = 36u32
+    val rawThumb = if (contentH <= h) { h } else { ((h.toU64() *% h.toU64()) / contentH.toU64()).truncU32() }
+    val thumbH = clampU32(rawThumb, thumbMin, h)
+    val thumbTrack = satSub(h, thumbH)
+    val thumbOff = if (maxScroll == 0u32) { 0u32 } else { sliderValToPos(scrollY, 0u32, maxScroll, thumbTrack) }
+    this.emitQuad(gpu, sbX +% 1i32, y +% thumbOff.truncI32(), satSub(sbW, 2u32), thumbH, 4u32, 0u32, t.accentTop, t.accentBot, 0u32, 0u32, 0u32)
+  }
+  scrollY
+}

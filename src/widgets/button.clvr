@@ -1,0 +1,178 @@
+package clever_ui
+
+import self.math.*
+import self.gpu.*
+import self.theme.*
+import self.core.*
+
+// Interactive button variants, compact buttons, tab bars, and accent color swatches.
+
+const BTN_PRIMARY: U32 = 0u32
+const BTN_SECONDARY: U32 = 1u32
+const BTN_OUTLINE: U32 = 2u32
+const BTN_DANGER: U32 = 3u32
+
+// Button widget (Primary / Secondary / Outline / Danger) — returns true on click.
+fun Ui.button(
+  &mut this,
+  gpu: &mut UiGpu,
+  id: U32,
+  x: I32, y: I32, w: U32, h: U32,
+  variant: U32,
+  label: &Bytes
+): Bool {
+  val (hovered, isActive, clicked) = this.clickInteract(id, x, y, w, h)
+  val t = this.theme
+  val rad = clampU32(this.cardRadius, 6u32, 12u32)
+  val dy = if (isActive && hovered) { 1i32 } else { 0i32 }
+
+  if (variant == BTN_PRIMARY) {
+    val top = if (isActive) { t.accentBot } else if (hovered) { t.accentHover } else { t.accentTop }
+    val bot = t.accentBot
+    val brd = if (hovered || isActive) { t.accentBorder } else { t.accentTop }
+    this.emitQuad(gpu, x, y +% dy, w, h, rad, 1u32, top, bot, brd, 6u32, t.shadowSoft)
+    this.emitCenteredText(gpu, x, y +% dy, w, h, 15u32, FONT_SANS, t.textOnAccent, label)
+  } else if (variant == BTN_DANGER) {
+    val top = if (isActive) { t.dangerBot } else if (hovered) { t.dangerHover } else { t.dangerTop }
+    val brd = if (hovered || isActive) { t.dangerBorder } else { t.dangerTop }
+    this.emitQuad(gpu, x, y +% dy, w, h, rad, 1u32, top, t.dangerBot, brd, 6u32, t.shadowSoft)
+    this.emitCenteredText(gpu, x, y +% dy, w, h, 15u32, FONT_SANS, 0xFFFFFFFFu32, label)
+  } else if (variant == BTN_OUTLINE) {
+    val bg = if (isActive) { t.accentSoft } else if (hovered) { t.bgElevated } else { t.bgCardTop }
+    val brd = if (hovered || isActive) { t.accentTop } else { t.borderStrong }
+    val fg = if (hovered || isActive) { t.accentTop } else { t.textPrimary }
+    this.emitFlatQuad(gpu, x, y +% dy, w, h, rad, 1u32, bg, brd)
+    this.emitCenteredText(gpu, x, y +% dy, w, h, 15u32, FONT_SANS, fg, label)
+  } else {
+    // BTN_SECONDARY
+    val bg = if (isActive) { t.bgCardBot } else if (hovered) { t.bgElevatedHover } else { t.bgElevated }
+    val brd = if (hovered || isActive) { t.borderStrong } else { t.borderSubtle }
+    this.emitQuad(gpu, x, y +% dy, w, h, rad, 1u32, bg, t.bgElevated, brd, 3u32, t.shadowSoft)
+    this.emitCenteredText(gpu, x, y +% dy, w, h, 15u32, FONT_SANS, t.textPrimary, label)
+  }
+  clicked
+}
+
+// Compact small button (13px text) — returns true on click.
+fun Ui.smallButton(
+  &mut this,
+  gpu: &mut UiGpu,
+  id: U32,
+  x: I32, y: I32, w: U32, h: U32,
+  accented: Bool,
+  label: &Bytes
+): Bool {
+  val (hovered, _, clicked) = this.clickInteract(id, x, y, w, h)
+  val t = this.theme
+  if (accented) {
+    val bg = if (hovered) { t.accentHover } else { t.accentTop }
+    this.emitQuad(gpu, x, y, w, h, 8u32, 1u32, bg, t.accentBot, t.accentBorder, 4u32, t.shadowSoft)
+    this.emitCenteredText(gpu, x, y, w, h, 13u32, FONT_SANS, t.textOnAccent, label)
+  } else {
+    val bg = if (hovered) { t.bgElevatedHover } else { t.bgElevated }
+    val brd = if (hovered) { t.borderStrong } else { t.borderSubtle }
+    this.emitFlatQuad(gpu, x, y, w, h, 8u32, 1u32, bg, brd)
+    this.emitCenteredText(gpu, x, y, w, h, 13u32, FONT_SANS, t.textPrimary, label)
+  }
+  clicked
+}
+
+// Recessed pill frame for a custom tab bar.
+fun Ui.tabBarFrame(&mut this, gpu: &mut UiGpu, x: I32, y: I32, w: U32, h: U32) {
+  val t = this.theme
+  this.emitFlatQuad(gpu, x, y, w, h, 10u32, 1u32, t.bgInput, t.borderSubtle)
+}
+
+// Single interactive tab pill inside a tab bar — returns true when clicked.
+fun Ui.tabItem(
+  &mut this,
+  gpu: &mut UiGpu,
+  id: U32,
+  x: I32, y: I32, w: U32, h: U32,
+  selected: Bool,
+  label: &Bytes
+): Bool {
+  val (hovered, _, clicked) = this.clickInteract(id, x, y, w, h)
+  val t = this.theme
+  val isSel = selected || clicked
+  if (isSel) {
+    this.emitQuad(gpu, x, y, w, h, 7u32, 1u32, t.accentTop, t.accentBot, t.accentBorder, 4u32, t.shadowSoft)
+  } else if (hovered) {
+    this.emitFlatQuad(gpu, x, y, w, h, 7u32, 0u32, t.bgElevated, 0u32)
+  }
+  val fg = if (isSel) { t.textOnAccent } else if (hovered) { t.textPrimary } else { t.textSecondary }
+  this.emitCenteredText(gpu, x, y, w, h, 13u32, FONT_SANS, fg, label)
+  clicked
+}
+
+// Reusable 4-tab pill bar using proved uniform grid layout — returns selected tab 0..3.
+fun Ui.tabBar(
+  &mut this,
+  gpu: &mut UiGpu,
+  baseId: U32,
+  x: I32, y: I32, w: U32, h: U32,
+  activeTab: U32,
+  l0: &Bytes, l1: &Bytes, l2: &Bytes, l3: &Bytes
+): U32 {
+  this.tabBarFrame(gpu, x, y, w, h)
+
+  var nextTab = activeTab
+  val padX = 4u32
+  val gap = 4u32
+  val innerW = satSub(w, padX *% 2u32)
+  val tabW = gridCellSpan(innerW, 4u32, gap)
+  val tabY = y +% 3i32
+  val tabH = satSub(h, 6u32)
+
+  for (i in 0u32 until 4u32) {
+    val off = gridCellPos(0u32, i, tabW, gap, innerW)
+    val tx = x +% padX.truncI32() +% off.truncI32()
+    val tw = minU32(tabW, satSub(innerW, off))
+    val id = baseId +% i
+    val (hovered, _, clicked) = this.clickInteract(id, tx, tabY, tw, tabH)
+    if (clicked) {
+      nextTab = i
+    }
+    val selected = nextTab == i
+    val t = this.theme
+    if (selected) {
+      this.emitQuad(gpu, tx, tabY, tw, tabH, 7u32, 1u32, t.accentTop, t.accentBot, t.accentBorder, 4u32, t.shadowSoft)
+    } else if (hovered) {
+      this.emitFlatQuad(gpu, tx, tabY, tw, tabH, 7u32, 0u32, t.bgElevated, 0u32)
+    }
+    val fg = if (selected) { t.textOnAccent } else if (hovered) { t.textPrimary } else { t.textSecondary }
+    if (i == 0u32) {
+      this.emitCenteredText(gpu, tx, tabY, tw, tabH, 13u32, FONT_SANS, fg, l0)
+    } else if (i == 1u32) {
+      this.emitCenteredText(gpu, tx, tabY, tw, tabH, 13u32, FONT_SANS, fg, l1)
+    } else if (i == 2u32) {
+      this.emitCenteredText(gpu, tx, tabY, tw, tabH, 13u32, FONT_SANS, fg, l2)
+    } else {
+      this.emitCenteredText(gpu, tx, tabY, tw, tabH, 13u32, FONT_SANS, fg, l3)
+    }
+  }
+  nextTab
+}
+
+// Color Swatch Picker button — returns true on click.
+fun Ui.colorSwatch(
+  &mut this,
+  gpu: &mut UiGpu,
+  id: U32,
+  x: I32, y: I32, size: U32,
+  swatchIdx: U32,
+  selected: Bool
+): Bool {
+  val (hovered, _, clicked) = this.clickInteract(id, x, y, size, size)
+  val ac = accentPalette(swatchIdx)
+  val brdW = if (selected || hovered) { 2u32 } else { 1u32 }
+  val brdCol = if (selected) { 0xFFFFFFFFu32 } else if (hovered) { ac.border } else { withAlpha(ac.border, 0x60u32) }
+  val glow = if (selected) { 8u32 } else { 0u32 }
+  this.emitQuad(gpu, x, y, size, size, size >> 1u32, brdW, ac.top, ac.bot, brdCol, glow, withAlpha(ac.top, 0x80u32))
+  if (selected && size >= 16u32) {
+    val inner = 8u32
+    val off = ((size - inner) >> 1u32).truncI32()
+    this.emitFlatQuad(gpu, x +% off, y +% off, inner, inner, 4u32, 0u32, ac.onAccent, 0u32)
+  }
+  clicked
+}

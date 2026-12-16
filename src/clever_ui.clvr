@@ -1,0 +1,13 @@
+package clever_ui
+
+// CleverUI — Formally verified immediate-mode UI library for CleverLang.
+// Consumers can import the full library via `import clever_ui.*` or
+// selectively import submodules (`clever_ui.math.*`, `clever_ui.gpu.*`,
+// `clever_ui.theme.*`, `clever_ui.core.*`, `clever_ui.widgets.*`, `clever_ui.app.*`).
+
+public import self.math.*
+public import self.gpu.*
+public import self.theme.*
+public import self.core.*
+public import self.widgets.*
+public import self.app.*
