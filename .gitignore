@@ -1,0 +1,18 @@
+# Build outputs, proof cache & generated C artifacts
+build/
+out/
+*.exe
+*.dll
+*.o
+*.obj
+*.a
+*.lib
+*.pdb
+*.bmp
+
+# Prebuilt wgpu-native binaries (optional -Backend wgpu; download v29.0.1.1 into vendor/wgpu-native/lib/)
+vendor/wgpu-native/lib/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
